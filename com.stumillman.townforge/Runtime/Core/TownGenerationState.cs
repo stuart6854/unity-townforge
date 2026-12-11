@@ -43,7 +43,7 @@ namespace StuMillman.TownForge
 
         private void EnsureStages()
         {
-            int count = System.Enum.GetValues(typeof(StageId)).Length;
+            int count = StageIds.Count;
             if (stages == null || stages.Length != count)
             {
                 var resized = CreateStageRecords();
@@ -65,7 +65,7 @@ namespace StuMillman.TownForge
 
         private static StageRecord[] CreateStageRecords()
         {
-            int count = System.Enum.GetValues(typeof(StageId)).Length;
+            int count = StageIds.Count;
             var records = new StageRecord[count];
             for (int i = 0; i < count; i++) records[i] = new StageRecord();
             return records;

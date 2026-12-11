@@ -10,6 +10,12 @@ namespace StuMillman.TownForge
         Dressing = 3,
     }
 
+    public static class StageIds
+    {
+        /// <summary>Number of stages. Keep in step with <see cref="StageId"/>.</summary>
+        public const int Count = 4;
+    }
+
     public enum StageStatus
     {
         /// <summary>Not generated yet.</summary>
