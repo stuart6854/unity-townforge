@@ -13,7 +13,11 @@ namespace StuMillman.TownForge
         [Tooltip("Random variation of each spacing, as a fraction of the block size.")]
         [Range(0f, 0.45f)] public float spacingJitter = 0.15f;
 
+        [Tooltip("Kerb to kerb.")]
         [Min(1f)] public float roadWidth = 8f;
+
+        [Tooltip("Pavement along each side of a road, inside the block. 0 = no pavement.")]
+        [Min(0f)] public float pavementWidth = 2.5f;
 
         [Tooltip("Rotation of the road grid around Y.")]
         public float yawDegrees;

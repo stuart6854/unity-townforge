@@ -15,6 +15,7 @@ namespace StuMillman.TownForge
         public const string GeneratedRootName = "Generated (TownForge)";
 
         [SerializeField] private TownGenerationState _state;
+        [Tooltip("Used for roads and pavements when the state has no road kit.")]
         [SerializeField] private Material _roadMaterial;
         [SerializeField] private bool _drawBlockGizmos = true;
         [SerializeField] private bool _drawLotGizmos = true;
@@ -48,6 +49,16 @@ namespace StuMillman.TownForge
             var root = transform.Find(GeneratedRootName);
             if (root != null)
             {
+                // Generated meshes aren't assets: destroy them with their objects.
+                foreach (var filter in root.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    var mesh = filter.sharedMesh;
+                    if (mesh != null && mesh.name.StartsWith("TownForge "))
+                    {
+                        if (Application.isPlaying) Destroy(mesh); else DestroyImmediate(mesh);
+                    }
+                }
+
                 DestroySafe(root.gameObject);
             }
         }
@@ -71,38 +82,51 @@ namespace StuMillman.TownForge
         {
             var parent = new GameObject("Roads").transform;
             parent.SetParent(root, false);
-
-            var positions = new Dictionary<int, float3>();
-            foreach (var node in _state.streets.nodes)
+            if (_state.streets.edges.Count == 0)
             {
-                positions[node.id] = node.position;
+                return;
             }
 
-            foreach (var edge in _state.streets.edges)
+            var kit = _state.roadKit;
+            float uvPerMetre = kit != null ? kit.uvPerMetre : 0.25f;
+            float kerbHeight = kit != null ? kit.kerbHeight : 0.15f;
+            bool colliders = kit == null || kit.addColliders;
+            var roadMaterial = kit != null && kit.roadMaterial != null ? kit.roadMaterial : _roadMaterial;
+            var pavementMaterial = kit != null && kit.pavementMaterial != null ? kit.pavementMaterial : _roadMaterial;
+            var kerbMaterial = kit != null && kit.kerbMaterial != null ? kit.kerbMaterial : pavementMaterial;
+
+            AddMeshObject(parent, "Road Surface", RoadMeshBuilder.BuildRoadSurface(_state, uvPerMetre), colliders, roadMaterial);
+            AddMeshObject(parent, "Pavements", RoadMeshBuilder.BuildPavement(_state, kerbHeight, uvPerMetre), colliders, pavementMaterial, kerbMaterial);
+
+            var furniture = new List<PiecePlacement>();
+            RoadFurniture.Build(_state, kit, furniture);
+            if (furniture.Count > 0)
             {
-                if (!positions.TryGetValue(edge.fromNode, out var a) || !positions.TryGetValue(edge.toNode, out var b))
+                var props = new GameObject("Road Props").transform;
+                props.SetParent(parent, false);
+                foreach (var placement in furniture)
                 {
-                    continue;
+                    var instance = InstantiatePiece(placement.prefab, props);
+                    instance.transform.localPosition = placement.position;
+                    instance.transform.localRotation = placement.rotation;
                 }
+            }
+        }
 
-                float3 delta = b - a;
-                float length = math.length(delta);
-                if (length < 0.01f)
-                {
-                    continue;
-                }
+        private static void AddMeshObject(Transform parent, string name, Mesh mesh, bool collider, params Material[] materials)
+        {
+            if (mesh.vertexCount == 0)
+            {
+                return;
+            }
 
-                // Greybox road: a flat box whose top sits at the road height.
-                var segment = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                segment.name = $"Road {edge.id}";
-                segment.transform.SetParent(parent, false);
-                segment.transform.localPosition = (a + b) * 0.5f - new float3(0f, 0.05f, 0f);
-                segment.transform.localRotation = Quaternion.LookRotation(delta / length, Vector3.up);
-                segment.transform.localScale = new Vector3(edge.width, 0.1f, length);
-                if (_roadMaterial != null)
-                {
-                    segment.GetComponent<Renderer>().sharedMaterial = _roadMaterial;
-                }
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterials = materials;
+            if (collider)
+            {
+                go.AddComponent<MeshCollider>().sharedMesh = mesh;
             }
         }
 

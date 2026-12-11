@@ -30,6 +30,8 @@ namespace StuMillman.TownForge
 
         [Header("Roads")]
         public GridRoadSettings roadSettings = new();
+        [Tooltip("How roads look: materials and prefabs (crossings, lamps). Only affects the scene objects.")]
+        public RoadKit roadKit;
 
         [Header("Districts")]
         [Tooltip("Style used for blocks outside every district.")]

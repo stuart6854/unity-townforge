@@ -1,6 +1,12 @@
 # Changelog
 
 ## [0.1.0] - Unreleased
+### Added (road kit)
+- Generated road meshes replace the placeholder road cubes: the road surface (town area minus blocks) and raised pavements with kerb faces, triangulated with Clipper2, with world-space UVs and optional mesh colliders.
+- `GridRoadSettings.pavementWidth`; blocks record it, and lots are cut from the block minus its pavement (`BlockGeometry`).
+- `RoadKit` asset (on the state): surface materials, kerb height, UV scale, and `KitPiece` prefab slots for crossings (tiled across the road at each junction), street lamps (spaced along pavements) and corner props. Placement is deterministic and needs no seed (`RoadFurniture`).
+- Greybox sample adds a road kit with pavement and kerb materials, a zebra crossing and a lamp.
+
 ### Added (lot strategies)
 - `ILotStrategy` on `DistrictProfile` (`[SerializeReference]`, picked from a menu in the profile inspector): `FrontageLotStrategy` (detached plots, the previous behaviour), `TerracedLotStrategy` (building-first: lot widths come from the providers' footprints, so rows are wall to wall) and `WholeBlockLotStrategy` (one lot per block).
 - Optional corner reservation: a lot at each convex block corner where two roads cross, spanning both rows' depths and tagged `corner`.

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Clipper2Lib;
 using Unity.Mathematics;
 using UnityEngine;
 
@@ -128,7 +129,8 @@ namespace StuMillman.TownForge
         {
             var outline = context.Outline;
             var block = context.Block;
-            if (block.holes.Count > 0)
+            var buildable = EdgeLotSplitter.LargestPiece(ClipperUtil.Intersect(BlockGeometry.Buildable(block), BlockGeometry.Area(block)));
+            if (block.holes.Count > 0 || buildable == null || buildable.holes.Count > 0)
             {
                 new FrontageLotStrategy().Split(context);
                 return;
@@ -152,7 +154,7 @@ namespace StuMillman.TownForge
             }
 
             int id = context.AllocateId();
-            if (front < 0 || id < 0 || math.abs(Polygon2D.SignedArea(outline)) < context.Limits.minArea)
+            if (front < 0 || id < 0 || buildable.area < context.Limits.minArea)
             {
                 return;
             }
@@ -166,8 +168,8 @@ namespace StuMillman.TownForge
                 reach = math.max(reach, math.dot(point - a, inward));
             }
 
-            bool corner = EdgeLotSplitter.TouchesCrossingRoad(outline, outline, block.roadEdges, along);
-            context.AddLot(id, new List<float2>(outline), along, EdgeLotSplitter.EdgeLength(outline, front), reach, corner);
+            bool corner = EdgeLotSplitter.TouchesCrossingRoad(buildable.outer, outline, block.roadEdges, along, block.pavementWidth);
+            context.AddLot(id, buildable.outer, along, EdgeLotSplitter.EdgeLength(outline, front), reach, corner);
         }
     }
 }

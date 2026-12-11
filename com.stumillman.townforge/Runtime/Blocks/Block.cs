@@ -36,6 +36,8 @@ namespace StuMillman.TownForge
         public List<PolygonRing> holes = new();
         /// <summary>roadEdges[i] is true when the edge outline[i] → outline[i + 1] runs along a road.</summary>
         public List<bool> roadEdges = new();
+        /// <summary>Width of the pavement just inside each road edge. Lots are cut from what is left.</summary>
+        public float pavementWidth;
 
         /// <summary>Centre of the outline on the XZ plane (vertex average).</summary>
         public float2 Centroid

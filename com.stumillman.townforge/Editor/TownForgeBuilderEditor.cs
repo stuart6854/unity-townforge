@@ -77,6 +77,12 @@ namespace StuMillman.TownForge.Editor
                 generator.MarkStale(StageId.Roads);
             }
 
+            if (DrawProperties("roadKit"))
+            {
+                Builder.RebuildGenerated();
+                SceneView.RepaintAll();
+            }
+
             if (DrawProperties("defaultProfile", "districts"))
             {
                 generator.MarkStale(StageId.Lots);

@@ -21,6 +21,15 @@ Generation runs in designer-controlled stages. Each stage has its own seed and i
 
 All stage output, seeds and designer overrides are stored in a `TownGenerationState` asset, so a layout can always be regenerated.
 
+## Roads
+
+Road settings (on the state) set the layout: grid spacing, road width (kerb to kerb) and **pavement width**. Blocks keep a pavement strip along their roads, and lots are cut from what is left.
+
+A **Road Kit** asset sets the look, and only needs Rebuild Scene Objects when changed:
+
+- Materials for the generated road surface, pavement top and kerb faces; kerb height; texture scale (world-space UVs, so use tiling materials); colliders.
+- Prefabs placed on the roads: a **crossing** tiled across each road just outside every junction, **street lamps** spaced along the pavements, and a **corner prop** (sign, hydrant) at block corners. Each has a turn so its forward faces +Z (crossing: along the road; lamp: towards the road; corner prop: out of the corner). Footprints are measured, so corner pivots (like Synty's road tiles) are handled. Synty PolygonTown road tiles run along their X axis: give the crossing a turn of -90, and use their `Road_01` material (UV scale 0.2 per metre) for the road surface so the tiles blend in.
+
 ## Districts and styles
 
 A town mixes styles through **districts**: polygons painted on the state, each pointing to a **District Profile**. Blocks outside every district use the state's default profile. A profile holds:
@@ -41,7 +50,7 @@ To make a catalog, select prefabs in the Project window and use Assets > Create 
 
 ## Quick start
 
-1. Tools > TownForge > Create Greybox Sample (creates `Assets/TownForge Greybox`: buildings, a catalog, Suburb and Downtown profiles, and a state with one Downtown district).
+1. Tools > TownForge > Create Greybox Sample (creates `Assets/TownForge Greybox`: buildings, a catalog, Suburb and Downtown profiles, a road kit, and a state with one Downtown district).
 2. Add a **Town Forge Builder** component to a GameObject. Assign `Greybox Town` as its state and `Materials/Road` as its road material.
 3. In its Inspector, run each stage in order: Generate (or Re-roll), then Accept.
 4. Click a block marker (circle) in the Scene view to change its kind, or a lot marker (square) to see its district and tags, delete it, or lock/re-roll its building.

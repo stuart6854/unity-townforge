@@ -106,6 +106,26 @@ namespace StuMillman.TownForge
             return Clipper.Difference(subject, clip, FillRule.EvenOdd, Precision);
         }
 
+        /// <summary>Difference of two shape sets, as separate polygons with holes.</summary>
+        public static List<PolygonShape> DifferenceShapes(PathsD subject, PathsD clip)
+        {
+            var clipper = new ClipperD(Precision);
+            clipper.AddSubject(subject);
+            clipper.AddClip(clip);
+            var tree = new PolyTreeD();
+            clipper.Execute(ClipType.Difference, FillRule.EvenOdd, tree);
+
+            var result = new List<PolygonShape>();
+            Collect(tree, result);
+            return result;
+        }
+
+        /// <summary>Union of possibly overlapping paths (non-zero rule).</summary>
+        public static PathsD Union(PathsD paths)
+        {
+            return Clipper.Union(paths, new PathsD(), FillRule.NonZero, Precision);
+        }
+
         private static void Collect(PolyPathD node, List<PolygonShape> result)
         {
             for (int i = 0; i < node.Count; i++)

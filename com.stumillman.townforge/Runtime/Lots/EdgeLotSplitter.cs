@@ -28,12 +28,9 @@ namespace StuMillman.TownForge
             var block = context.Block;
             var limits = context.Limits;
 
-            // What is left of the block to cut lots from.
-            var region = new PathsD { ClipperUtil.ToPath(outline) };
-            foreach (var hole in block.holes)
-            {
-                region.Add(ClipperUtil.ToPath(hole.points));
-            }
+            // What is left of the block (minus its pavement) to cut lots from.
+            var region = BlockGeometry.Buildable(block);
+            float pavement = math.max(0f, block.pavementWidth);
 
             var depths = new float[outline.Count];
             for (int k = 0; k < outline.Count; k++)
@@ -79,7 +76,7 @@ namespace StuMillman.TownForge
                 float2 inward = new float2(-along.y, along.x);
 
                 // Only fill the part of the edge that is still free (corners may be taken).
-                if (!FreeInterval(region, a, along, inward, length, out float start, out float end))
+                if (!FreeInterval(region, a + inward * pavement, along, inward, length, out float start, out float end))
                 {
                     continue;
                 }
@@ -110,7 +107,7 @@ namespace StuMillman.TownForge
                     }
 
                     region = ClipperUtil.Difference(region, new PathsD { ClipperUtil.ToPath(piece.outer) });
-                    bool corner = TouchesCrossingRoad(piece.outer, outline, block.roadEdges, along);
+                    bool corner = TouchesCrossingRoad(piece.outer, outline, block.roadEdges, along, pavement);
                     context.AddLot(id, piece.outer, along, width, depth, corner);
                 }
             }
@@ -174,8 +171,11 @@ namespace StuMillman.TownForge
             return best;
         }
 
-        /// <summary>True when an edge of the lot lies along a road edge of the block that isn't parallel to its frontage.</summary>
-        public static bool TouchesCrossingRoad(List<float2> lot, List<float2> block, List<bool> roadEdges, float2 along)
+        /// <summary>
+        /// True when an edge of the lot lies along a road edge of the block that isn't parallel to its
+        /// frontage, <paramref name="pavement"/> metres in from the kerb.
+        /// </summary>
+        public static bool TouchesCrossingRoad(List<float2> lot, List<float2> block, List<bool> roadEdges, float2 along, float pavement = 0f)
         {
             for (int k = 0; k < block.Count && k < roadEdges.Count; k++)
             {
@@ -197,8 +197,8 @@ namespace StuMillman.TownForge
                     float2 p = lot[i];
                     float2 q = lot[(i + 1) % lot.Count];
                     if (math.distancesq(p, q) > 0.25f &&
-                        DistanceToSegment(p, c, d) < OnEdgeTolerance &&
-                        DistanceToSegment(q, c, d) < OnEdgeTolerance)
+                        math.abs(DistanceToSegment(p, c, d) - pavement) < OnEdgeTolerance &&
+                        math.abs(DistanceToSegment(q, c, d) - pavement) < OnEdgeTolerance)
                     {
                         return true;
                     }

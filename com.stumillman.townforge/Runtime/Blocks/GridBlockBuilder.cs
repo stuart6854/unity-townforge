@@ -76,7 +76,9 @@ namespace StuMillman.TownForge
                         }
 
                         int id = cellIndex * MaxPiecesPerCell + p + 1;
-                        state.blocks.Add(CreateBlock(id, pieces[p], cell, grid, context.Heights));
+                        var block = CreateBlock(id, pieces[p], cell, grid, context.Heights);
+                        block.pavementWidth = math.max(0f, state.roadSettings.pavementWidth);
+                        state.blocks.Add(block);
                     }
                 }
             }
