@@ -5,16 +5,30 @@ using UnityEngine;
 namespace StuMillman.TownForge
 {
     /// <summary>
-    /// Turns road paths into the street graph: flattens each path, clips it to the town area,
-    /// finds where paths cross, and writes one edge per piece between junctions. Ids follow
-    /// <see cref="RoadIds"/>. Downstream stages only ever see the resolved polylines.
+    /// Turns road paths into the street graph. In order:
+    /// <list type="number">
+    /// <item>Flattens each path and clips it to the town area; pieces shorter than the road is wide are dropped.</item>
+    /// <item>Generated roads give way to hand-drawn ones: where a generated road runs alongside a hand-drawn
+    /// road (under 30 degrees, closer than one road width between kerbs) that stretch is removed.</item>
+    /// <item>Free road ends just short of another road are run on to meet it (T-junctions).</item>
+    /// <item>Crossings split roads into edges; road ends that touch a road join it.</item>
+    /// <item>Junctions closer than half a road width are merged, and dead-end stubs shorter than a road width
+    /// (a drawn road overshooting another) are removed.</item>
+    /// </list>
+    /// Ids follow <see cref="RoadIds"/>. Downstream stages only ever see the resolved polylines.
     /// </summary>
     public static class RoadResolver
     {
-        /// <summary>Crossings closer than this to a piece's end don't split it (matches v1).</summary>
+        /// <summary>Crossings closer than this to a piece's end join it there instead of splitting it.</summary>
         private const float EndEpsilon = 0.01f;
         private const float MinEdgeLength = 0.01f;
         private const float BucketSize = 32f;
+        private const float TouchEpsilon = 1e-5f;
+        /// <summary>A snapped end runs this far past the road it meets, so the crossing is found.</summary>
+        private const float SnapOvershoot = 0.005f;
+        /// <summary>cos 30 degrees: roads closer to parallel than this count as running alongside.</summary>
+        private const float AlongsideDot = 0.866f;
+        private const float TrimStep = 0.5f;
 
         public static void Resolve(List<RoadPath> paths, TownArea area, GridRoadSettings settings, IHeightProvider heights, StreetGraph graph)
         {
@@ -37,22 +51,21 @@ namespace StuMillman.TownForge
                 float width = path.Width(settings);
                 foreach (var run in Clip(points, area))
                 {
-                    // Pieces shorter than the road is wide (slivers at concave corners) are skipped.
-                    if (run.Length >= width)
-                    {
-                        run.path = path;
-                        run.width = width;
-                        run.pavement = path.Pavement(settings);
-                        runs.Add(run);
-                    }
+                    run.path = path;
+                    run.width = width;
+                    run.pavement = path.Pavement(settings);
+                    run.handDrawn = RoadLayout.IsHandDrawn(path.id);
+                    AddIfLongEnough(runs, run);
                 }
             }
 
+            runs = GiveWayToHandDrawn(runs);
+            SnapEnds(runs);
             FindCrossings(runs);
             BuildGraph(runs, heights, graph);
         }
 
-        /// <summary>The path as a polyline on the XZ plane. Step 1: straight segments between knots.</summary>
+        /// <summary>The path as a polyline on the XZ plane: straight segments between knots.</summary>
         public static List<float2> Flatten(RoadPath path)
         {
             var points = new List<float2>(path.knots.Count);
@@ -66,6 +79,16 @@ namespace StuMillman.TownForge
             }
 
             return points;
+        }
+
+        private static void AddIfLongEnough(List<Run> runs, Run run)
+        {
+            run.Measure();
+            // Pieces shorter than the road is wide (slivers at concave corners) are skipped.
+            if (run.Length >= run.width)
+            {
+                runs.Add(run);
+            }
         }
 
         /// <summary>The parts of a polyline inside the area, in order along it.</summary>
@@ -125,15 +148,205 @@ namespace StuMillman.TownForge
                 runs.Add(current);
             }
 
-            foreach (var run in runs)
-            {
-                run.Measure();
-            }
-
             return runs;
         }
 
-        /// <summary>Finds every crossing between runs and records it on both runs as a station.</summary>
+        /// <summary>
+        /// Removes the stretches of generated roads that run alongside a hand-drawn road, which
+        /// would otherwise leave sliver blocks between them. Cut ends become dead ends.
+        /// </summary>
+        private static List<Run> GiveWayToHandDrawn(List<Run> runs)
+        {
+            var hand = runs.FindAll(run => run.handDrawn);
+            if (hand.Count == 0)
+            {
+                return runs;
+            }
+
+            var result = new List<Run>(runs.Count);
+            var kept = new List<bool>();
+            foreach (var run in runs)
+            {
+                if (run.handDrawn)
+                {
+                    result.Add(run);
+                    continue;
+                }
+
+                int samples = math.max(1, (int)math.ceil(run.Length / TrimStep));
+                kept.Clear();
+                bool anyRemoved = false;
+                for (int i = 0; i <= samples; i++)
+                {
+                    float distance = math.min(i * TrimStep, run.Length);
+                    run.Sample(distance, out float2 point, out float2 direction);
+                    bool alongside = IsAlongside(point, direction, run.width, hand);
+                    kept.Add(!alongside);
+                    anyRemoved |= alongside;
+                }
+
+                if (!anyRemoved)
+                {
+                    result.Add(run);
+                    continue;
+                }
+
+                for (int i = 0; i <= samples;)
+                {
+                    if (!kept[i])
+                    {
+                        i++;
+                        continue;
+                    }
+
+                    int first = i;
+                    while (i + 1 <= samples && kept[i + 1])
+                    {
+                        i++;
+                    }
+
+                    int last = i++;
+                    float from = first == 0 ? 0f : math.min(first * TrimStep, run.Length);
+                    float to = last == samples ? run.Length : last * TrimStep;
+                    var piece = new Run
+                    {
+                        path = run.path,
+                        width = run.width,
+                        pavement = run.pavement,
+                        startCut = first == 0 && run.startCut,
+                        endCut = last == samples && run.endCut,
+                    };
+                    piece.points.AddRange(run.Slice(from, to));
+                    AddIfLongEnough(result, piece);
+                }
+            }
+
+            return result;
+        }
+
+        private static bool IsAlongside(float2 point, float2 direction, float width, List<Run> hand)
+        {
+            foreach (var other in hand)
+            {
+                float reach = (width + other.width) * 0.5f + math.max(width, other.width);
+                var points = other.points;
+                for (int s = 0; s + 1 < points.Count; s++)
+                {
+                    float2 a = points[s];
+                    float2 segment = points[s + 1] - a;
+                    float lengthSq = math.lengthsq(segment);
+                    if (lengthSq < 1e-8f)
+                    {
+                        continue;
+                    }
+
+                    float t = math.saturate(math.dot(point - a, segment) / lengthSq);
+                    if (math.distancesq(point, a + segment * t) >= reach * reach)
+                    {
+                        continue;
+                    }
+
+                    if (math.abs(math.dot(direction, segment)) >= AlongsideDot * math.sqrt(lengthSq))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>Runs free road ends on to a road just ahead of them, so they form a T-junction.</summary>
+        private static void SnapEnds(List<Run> runs)
+        {
+            for (int r = 0; r < runs.Count; r++)
+            {
+                var run = runs[r];
+                bool changed = false;
+                if (!run.startCut)
+                {
+                    changed |= SnapEnd(runs, r, true);
+                }
+
+                if (!run.endCut)
+                {
+                    changed |= SnapEnd(runs, r, false);
+                }
+
+                if (changed)
+                {
+                    run.Measure();
+                }
+            }
+        }
+
+        private static bool SnapEnd(List<Run> runs, int index, bool atStart)
+        {
+            var run = runs[index];
+            var points = run.points;
+            float2 end = atStart ? points[0] : points[^1];
+            float2 inner = atStart ? points[1] : points[^2];
+            float2 direction = math.normalizesafe(end - inner);
+            if (math.lengthsq(direction) < 0.5f)
+            {
+                return false;
+            }
+
+            float best = float.MaxValue;
+            for (int o = 0; o < runs.Count; o++)
+            {
+                if (o == index)
+                {
+                    continue;
+                }
+
+                var other = runs[o];
+                float reach = run.width * 0.5f + other.width;
+                for (int s = 0; s + 1 < other.points.Count; s++)
+                {
+                    if (RayHit(end, direction, other.points[s], other.points[s + 1], out float distance) && distance <= reach && distance < best)
+                    {
+                        best = distance;
+                    }
+                }
+            }
+
+            if (best == float.MaxValue)
+            {
+                return false;
+            }
+
+            float2 snapped = end + direction * (best + SnapOvershoot);
+            if (atStart)
+            {
+                points[0] = snapped;
+            }
+            else
+            {
+                points[^1] = snapped;
+            }
+
+            return true;
+        }
+
+        /// <summary>Distance along a ray from <paramref name="origin"/> to segment AB (ends included), if it hits.</summary>
+        private static bool RayHit(float2 origin, float2 direction, float2 a, float2 b, out float distance)
+        {
+            float2 segment = b - a;
+            float denominator = Polygon2D.Cross(direction, segment);
+            distance = 0f;
+            if (math.abs(denominator) < 1e-9f)
+            {
+                return false;
+            }
+
+            float2 offset = a - origin;
+            distance = Polygon2D.Cross(offset, segment) / denominator;
+            float u = Polygon2D.Cross(offset, direction) / denominator;
+            return distance >= -SnapOvershoot && u >= -TouchEpsilon && u <= 1f + TouchEpsilon;
+        }
+
+        /// <summary>Finds every crossing or touch between runs and records it on both runs as a station.</summary>
         private static void FindCrossings(List<Run> runs)
         {
             var buckets = new Dictionary<long, List<SegmentRef>>();
@@ -206,12 +419,22 @@ namespace StuMillman.TownForge
 
         private static void BuildGraph(List<Run> runs, IHeightProvider heights, StreetGraph graph)
         {
-            // Crossing id -> graph node, and run ends -> graph nodes. Node ids are set at the end.
-            var crossingNodes = new Dictionary<int, StreetNode>();
-            var boundaryNodes = new HashSet<StreetNode>();
-            var nodeEnds = new Dictionary<StreetNode, int>();
+            var crossingNodes = new Dictionary<int, Node>();
+            var nodes = new List<Node>();
             var pieceCounts = new Dictionary<int, int>();
-            var edges = new List<(StreetEdge edge, StreetNode from, StreetNode to)>();
+            var edges = new List<Edge>();
+
+            Node CrossingNode(Station station)
+            {
+                if (!crossingNodes.TryGetValue(station.crossing, out var node))
+                {
+                    node = new Node(station.point, crossing: true);
+                    nodes.Add(node);
+                    crossingNodes.Add(station.crossing, node);
+                }
+
+                return node;
+            }
 
             foreach (var run in runs)
             {
@@ -219,12 +442,29 @@ namespace StuMillman.TownForge
                 int pathId = run.path.id;
                 pieceCounts.TryGetValue(pathId, out int piece);
 
-                StreetNode previous = NewNode(run.points[0], heights);
-                if (run.startCut)
+                // A road end that touches another road joins it there (cut ends keep their own node, as in v1).
+                Node start = null;
+                Node end = null;
+                foreach (var station in run.stations)
                 {
-                    boundaryNodes.Add(previous);
+                    if (!run.startCut && start == null && station.distance <= EndEpsilon)
+                    {
+                        start = CrossingNode(station);
+                    }
+
+                    if (!run.endCut && station.distance >= run.Length - EndEpsilon)
+                    {
+                        end ??= CrossingNode(station);
+                    }
                 }
 
+                if (start == null)
+                {
+                    start = new Node(run.points[0], crossing: false) { boundary = run.startCut };
+                    nodes.Add(start);
+                }
+
+                var previous = start;
                 float previousDistance = 0f;
                 foreach (var station in run.stations)
                 {
@@ -233,64 +473,214 @@ namespace StuMillman.TownForge
                         continue;
                     }
 
-                    if (!crossingNodes.TryGetValue(station.crossing, out var node))
-                    {
-                        node = NewNode(station.point, heights);
-                        crossingNodes.Add(station.crossing, node);
-                    }
-
-                    AddEdge(run, previousDistance, station.distance, previous, node, ref piece, edges, heights);
+                    var node = CrossingNode(station);
+                    AddEdge(run, previousDistance, station.distance, previous, node, ref piece, edges);
                     previous = node;
                     previousDistance = station.distance;
                 }
 
-                var end = NewNode(run.points[^1], heights);
-                if (run.endCut)
+                if (end == null)
                 {
-                    boundaryNodes.Add(end);
+                    end = new Node(run.points[^1], crossing: false) { boundary = run.endCut };
+                    nodes.Add(end);
                 }
 
-                AddEdge(run, previousDistance, run.Length, previous, end, ref piece, edges, heights);
+                AddEdge(run, previousDistance, run.Length, previous, end, ref piece, edges);
                 pieceCounts[pathId] = piece;
             }
 
-            // Node id: from the lowest edge end at the node, so it only depends on the edges.
-            var degrees = new Dictionary<StreetNode, int>();
-            foreach (var (edge, from, to) in edges)
+            MergeCloseNodes(nodes, edges);
+            RemoveDegenerateEdges(edges);
+            Publish(edges, heights, graph);
+        }
+
+        /// <summary>Merges junctions and road ends closer than half the widest road at them. Boundary exits stay put.</summary>
+        private static void MergeCloseNodes(List<Node> nodes, List<Edge> edges)
+        {
+            foreach (var edge in edges)
             {
-                Touch(nodeEnds, degrees, from, edge.id * 2);
-                Touch(nodeEnds, degrees, to, edge.id * 2 + 1);
+                edge.from.reach = math.max(edge.from.reach, edge.width * 0.5f);
+                edge.to.reach = math.max(edge.to.reach, edge.width * 0.5f);
             }
 
-            foreach (var pair in nodeEnds)
+            var live = nodes.FindAll(node => !node.boundary && node.reach > 0f);
+            var parent = new int[live.Count];
+            for (int i = 0; i < parent.Length; i++)
+            {
+                parent[i] = i;
+            }
+
+            int Find(int i)
+            {
+                while (parent[i] != i)
+                {
+                    parent[i] = parent[parent[i]];
+                    i = parent[i];
+                }
+
+                return i;
+            }
+
+            bool any = false;
+            for (int i = 0; i < live.Count; i++)
+            {
+                for (int j = i + 1; j < live.Count; j++)
+                {
+                    float reach = math.max(live[i].reach, live[j].reach);
+                    if (math.distancesq(live[i].point, live[j].point) < reach * reach)
+                    {
+                        parent[Find(j)] = Find(i);
+                        any = true;
+                    }
+                }
+            }
+
+            if (!any)
+            {
+                return;
+            }
+
+            var groups = new Dictionary<int, List<Node>>();
+            for (int i = 0; i < live.Count; i++)
+            {
+                int root = Find(i);
+                if (!groups.TryGetValue(root, out var group))
+                {
+                    group = new List<Node>();
+                    groups.Add(root, group);
+                }
+
+                group.Add(live[i]);
+            }
+
+            foreach (var group in groups.Values)
+            {
+                if (group.Count < 2)
+                {
+                    continue;
+                }
+
+                // Junctions win over plain road ends; average in a fixed order.
+                var points = new List<float2>();
+                bool hasCrossing = group.Exists(node => node.crossing);
+                foreach (var node in group)
+                {
+                    if (node.crossing || !hasCrossing)
+                    {
+                        points.Add(node.point);
+                    }
+                }
+
+                points.Sort((a, b) => a.x != b.x ? a.x.CompareTo(b.x) : a.y.CompareTo(b.y));
+                float2 sum = float2.zero;
+                foreach (var point in points)
+                {
+                    sum += point;
+                }
+
+                var merged = group[0];
+                merged.point = sum / points.Count;
+                merged.crossing = hasCrossing;
+                foreach (var node in group)
+                {
+                    node.mergedInto = merged;
+                }
+
+                merged.mergedInto = null;
+            }
+
+            foreach (var edge in edges)
+            {
+                edge.from = edge.from.Resolved;
+                edge.to = edge.to.Resolved;
+                edge.points[0] = edge.from.point;
+                edge.points[^1] = edge.to.point;
+            }
+        }
+
+        /// <summary>Drops edges merged down to a point and dead-end stubs shorter than their road is wide.</summary>
+        private static void RemoveDegenerateEdges(List<Edge> edges)
+        {
+            edges.RemoveAll(edge => edge.from == edge.to && edge.Length < edge.width);
+
+            var degrees = new Dictionary<Node, int>();
+            foreach (var edge in edges)
+            {
+                degrees.TryGetValue(edge.from, out int from);
+                degrees[edge.from] = from + 1;
+                degrees.TryGetValue(edge.to, out int to);
+                degrees[edge.to] = to + 1;
+            }
+
+            bool IsStub(Edge edge, Node free, Node other)
+            {
+                return !free.boundary && degrees[free] == 1 && degrees[other] >= 3 && edge.Length < edge.width;
+            }
+
+            edges.RemoveAll(edge => IsStub(edge, edge.from, edge.to) || IsStub(edge, edge.to, edge.from));
+        }
+
+        /// <summary>Writes the graph. Node ids come from the lowest edge end at the node, so they only depend on the edges.</summary>
+        private static void Publish(List<Edge> edges, IHeightProvider heights, StreetGraph graph)
+        {
+            var lowest = new Dictionary<Node, int>();
+            var degrees = new Dictionary<Node, int>();
+            foreach (var edge in edges)
+            {
+                Touch(lowest, degrees, edge.from, edge.id * 2);
+                Touch(lowest, degrees, edge.to, edge.id * 2 + 1);
+            }
+
+            var published = new Dictionary<Node, StreetNode>();
+            foreach (var pair in lowest)
             {
                 var node = pair.Key;
-                node.id = pair.Value;
                 degrees.TryGetValue(node, out int degree);
-                node.kind = boundaryNodes.Contains(node) ? NodeKind.BoundaryExit : degree <= 1 ? NodeKind.DeadEnd : NodeKind.Junction;
-                graph.nodes.Add(node);
+                var streetNode = new StreetNode
+                {
+                    id = pair.Value,
+                    position = Lift(node.point, heights),
+                    kind = node.boundary ? NodeKind.BoundaryExit : degree <= 1 ? NodeKind.DeadEnd : NodeKind.Junction,
+                };
+                published.Add(node, streetNode);
+                graph.nodes.Add(streetNode);
             }
 
-            foreach (var (edge, from, to) in edges)
+            foreach (var edge in edges)
             {
-                edge.fromNode = from.id;
-                edge.toNode = to.id;
-                graph.edges.Add(edge);
+                var streetEdge = new StreetEdge
+                {
+                    id = edge.id,
+                    pathId = edge.pathId,
+                    roadClass = edge.roadClass,
+                    width = edge.width,
+                    pavementWidth = edge.pavement,
+                    fromNode = published[edge.from].id,
+                    toNode = published[edge.to].id,
+                };
+
+                foreach (float2 point in edge.points)
+                {
+                    streetEdge.points.Add(Lift(point, heights));
+                }
+
+                streetEdge.points[0] = published[edge.from].position;
+                streetEdge.points[^1] = published[edge.to].position;
+                graph.edges.Add(streetEdge);
             }
 
             graph.nodes.Sort((a, b) => a.id.CompareTo(b.id));
             graph.edges.Sort((a, b) => a.id.CompareTo(b.id));
         }
 
-        private static void Touch(Dictionary<StreetNode, int> nodeEnds, Dictionary<StreetNode, int> degrees, StreetNode node, int end)
+        private static void Touch(Dictionary<Node, int> lowest, Dictionary<Node, int> degrees, Node node, int end)
         {
-            nodeEnds[node] = nodeEnds.TryGetValue(node, out int lowest) ? math.min(lowest, end) : end;
+            lowest[node] = lowest.TryGetValue(node, out int current) ? math.min(current, end) : end;
             degrees.TryGetValue(node, out int degree);
             degrees[node] = degree + 1;
         }
 
-        private static void AddEdge(Run run, float from, float to, StreetNode a, StreetNode b, ref int piece,
-            List<(StreetEdge, StreetNode, StreetNode)> edges, IHeightProvider heights)
+        private static void AddEdge(Run run, float from, float to, Node a, Node b, ref int piece, List<Edge> edges)
         {
             if (to - from < MinEdgeLength)
             {
@@ -308,28 +698,20 @@ namespace StuMillman.TownForge
                 return;
             }
 
-            var edge = new StreetEdge
+            var points = run.Slice(from, to);
+            points[0] = a.point;
+            points[^1] = b.point;
+            edges.Add(new Edge
             {
                 id = RoadIds.EdgeId(run.path.id, piece++),
                 pathId = run.path.id,
                 roadClass = run.path.roadClass,
                 width = run.width,
-                pavementWidth = run.pavement,
-            };
-
-            foreach (float2 point in run.Slice(from, to))
-            {
-                edge.points.Add(Lift(point, heights));
-            }
-
-            edge.points[0] = a.position;
-            edge.points[^1] = b.position;
-            edges.Add((edge, a, b));
-        }
-
-        private static StreetNode NewNode(float2 point, IHeightProvider heights)
-        {
-            return new StreetNode { position = Lift(point, heights), kind = NodeKind.Junction };
+                pavement = run.pavement,
+                from = a,
+                to = b,
+                points = points,
+            });
         }
 
         private static float3 Lift(float2 point, IHeightProvider heights)
@@ -339,7 +721,7 @@ namespace StuMillman.TownForge
             return position;
         }
 
-        /// <summary>Proper crossing of AB and CD: t along AB and u along CD, both strictly inside (0, 1).</summary>
+        /// <summary>Crossing or touch of AB and CD: t along AB and u along CD, both within [0, 1].</summary>
         private static bool Intersect(float2 a, float2 b, float2 c, float2 d, out float t, out float u)
         {
             float2 r = b - a;
@@ -354,7 +736,16 @@ namespace StuMillman.TownForge
             float2 ac = c - a;
             t = Polygon2D.Cross(ac, s) / denominator;
             u = Polygon2D.Cross(ac, r) / denominator;
-            return t > 0f && t < 1f && u > 0f && u < 1f;
+            const float lo = -TouchEpsilon;
+            const float hi = 1f + TouchEpsilon;
+            if (t < lo || t > hi || u < lo || u > hi)
+            {
+                return false;
+            }
+
+            t = math.saturate(t);
+            u = math.saturate(u);
+            return true;
         }
 
         private readonly struct SegmentRef
@@ -376,6 +767,50 @@ namespace StuMillman.TownForge
             public int crossing;
         }
 
+        private sealed class Node
+        {
+            public float2 point;
+            public bool crossing;
+            public bool boundary;
+            /// <summary>Half the widest road at the node: other nodes closer than this merge with it.</summary>
+            public float reach;
+            public Node mergedInto;
+
+            public Node(float2 point, bool crossing)
+            {
+                this.point = point;
+                this.crossing = crossing;
+            }
+
+            public Node Resolved => mergedInto ?? this;
+        }
+
+        private sealed class Edge
+        {
+            public int id;
+            public int pathId;
+            public RoadClass roadClass;
+            public float width;
+            public float pavement;
+            public Node from;
+            public Node to;
+            public List<float2> points;
+
+            public float Length
+            {
+                get
+                {
+                    float length = 0f;
+                    for (int i = 1; i < points.Count; i++)
+                    {
+                        length += math.distance(points[i - 1], points[i]);
+                    }
+
+                    return length;
+                }
+            }
+        }
+
         /// <summary>A piece of a path inside the area, with the crossings found along it.</summary>
         private sealed class Run
         {
@@ -384,6 +819,7 @@ namespace StuMillman.TownForge
             public RoadPath path;
             public float width;
             public float pavement;
+            public bool handDrawn;
             public bool startCut;
             public bool endCut;
             private float[] _cumulative;
@@ -405,10 +841,22 @@ namespace StuMillman.TownForge
                 stations.Add(new Station { distance = distance, point = point, crossing = crossing });
             }
 
+            /// <summary>Point and unit direction at a distance along the run.</summary>
+            public void Sample(float distance, out float2 point, out float2 direction)
+            {
+                int i = Segment(distance);
+                float span = _cumulative[i] - _cumulative[i - 1];
+                float t = span > 0f ? math.saturate((distance - _cumulative[i - 1]) / span) : 0f;
+                point = math.lerp(points[i - 1], points[i], t);
+                direction = math.normalizesafe(points[i] - points[i - 1]);
+            }
+
             /// <summary>The polyline between two distances along the run.</summary>
             public List<float2> Slice(float from, float to)
             {
-                var result = new List<float2> { PointAt(from) };
+                Sample(from, out float2 start, out _);
+                Sample(to, out float2 end, out _);
+                var result = new List<float2> { start };
                 for (int i = 1; i + 1 < points.Count; i++)
                 {
                     if (_cumulative[i] > from && _cumulative[i] < to)
@@ -417,23 +865,22 @@ namespace StuMillman.TownForge
                     }
                 }
 
-                result.Add(PointAt(to));
+                result.Add(end);
                 return result;
             }
 
-            private float2 PointAt(float distance)
+            /// <summary>Index i of the segment (points[i - 1], points[i]) holding a distance.</summary>
+            private int Segment(float distance)
             {
                 for (int i = 1; i < points.Count; i++)
                 {
-                    if (distance <= _cumulative[i] || i == points.Count - 1)
+                    if (distance <= _cumulative[i])
                     {
-                        float span = _cumulative[i] - _cumulative[i - 1];
-                        float t = span > 0f ? math.saturate((distance - _cumulative[i - 1]) / span) : 0f;
-                        return math.lerp(points[i - 1], points[i], t);
+                        return i;
                     }
                 }
 
-                return points[0];
+                return points.Count - 1;
             }
         }
     }

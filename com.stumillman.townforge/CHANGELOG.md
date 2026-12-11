@@ -1,6 +1,11 @@
 # Changelog
 
 ## [0.1.0] - Unreleased
+### Added (v2 roads, step 2: hand-drawn roads)
+- Hand-drawn roads: on the builder, turn on **Edit Roads In Scene**, then **Draw Road** and click points on the ground (Enter or right-click finishes, Esc cancels). Click a road to select it and drag its points; Shift+click extends it, Ctrl+click adds or deletes a point, Delete removes it. Each road has a class (Main, Secondary, Alley) and an optional width. Edits mark Roads stale (`RoadEditing`, `RoadSceneTool`, `HandDrawnRoadSource`).
+- Road settings: **Generator** (Grid, or None for a town of hand-drawn roads only) and widths for Secondary roads and Alleys.
+- The road resolver joins drawn roads up: an end just short of a road runs on to meet it, an end that overshoots a road is trimmed back, ends drawn on top of each other meet, and junctions closer than half a road width merge. Generated roads give way to a hand-drawn road they run alongside (under 30 degrees, closer than a road width between kerbs), so no sliver blocks are left between them.
+
 ### Changed (v2 roads, step 1: road network)
 - Roads come from a road network (`NetworkRoadStage`, now the default) instead of the grid stage: road sources (`IRoadSource`; the grid is `GridRoadSource`) give road paths (`RoadPath`, `RoadLayout` on the state for hand-drawn roads later), `RoadResolver` clips them to the town and finds the junctions, and `NetworkBlockBuilder` cuts the blocks out of the carriageway (`RoadGeometry`). Grid towns come out the same (checked against golden files recorded from the v1 stage, `Tests/Editor/Golden`). See `docs/design/v2-curved-roads.md`.
 - Street edges store their centreline (`points`), road path and pavement width; blocks store frontages (`BlockFrontage`: runs of the outline along one road, with the junctions at each end). `StreetEdge.controlPoints` (never used) is gone.

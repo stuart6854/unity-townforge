@@ -8,8 +8,8 @@ using UnityEngine;
 namespace StuMillman.TownForge.Editor
 {
     /// <summary>
-    /// Temporary v1 workflow UI on the builder: area and stage settings, stage buttons,
-    /// lot selection and per-lot actions, and scene handles for the area polygons.
+    /// Temporary v1 workflow UI on the builder: area and stage settings, hand-drawn roads, stage
+    /// buttons, lot selection and per-lot actions, and scene handles for the area polygons and roads.
     /// </summary>
     [CustomEditor(typeof(TownForgeBuilder))]
     public class TownForgeBuilderEditor : UnityEditor.Editor
@@ -17,6 +17,7 @@ namespace StuMillman.TownForge.Editor
         private int _selectedLotId = -1;
         private int _selectedBlockId = -1;
         private bool _editAreas;
+        private readonly RoadSceneTool _roads = new();
         private SerializedObject _stateObject;
 
         private TownForgeBuilder Builder => (TownForgeBuilder)target;
@@ -40,6 +41,8 @@ namespace StuMillman.TownForge.Editor
             var generator = CreateGenerator(state);
             EditorGUILayout.Space();
             DrawSettings(state, generator);
+            EditorGUILayout.Space();
+            _roads.DrawInspector(state);
             EditorGUILayout.Space();
             DrawStages(generator);
             EditorGUILayout.Space();
@@ -435,6 +438,12 @@ namespace StuMillman.TownForge.Editor
                         CreateGenerator(state).MarkStale(StageId.Lots);
                         Repaint();
                     }
+                }
+
+                _roads.OnSceneGUI(state, Builder.transform);
+                if (_roads.Enabled && Event.current.type == EventType.Used)
+                {
+                    Repaint();
                 }
 
                 DrawBlockHandles(state);

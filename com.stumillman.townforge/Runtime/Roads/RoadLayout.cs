@@ -41,15 +41,18 @@ namespace StuMillman.TownForge
         /// <summary>Stable id. Hand-drawn paths use 1-255; each <see cref="IRoadSource"/> owns a block of 256.</summary>
         public int id;
         public RoadClass roadClass;
-        /// <summary>Kerb to kerb. 0 or less uses the town's road width.</summary>
+        /// <summary>Kerb to kerb. 0 or less uses the width of the road class.</summary>
         public float widthOverride;
-        /// <summary>Pavement on each side. Less than 0 uses the town's pavement width.</summary>
+        /// <summary>
+        /// Pavement on each side. Less than 0 uses the town's pavement width. Stored on the street
+        /// edges; blocks still use the town's pavement width until v2 step 3.
+        /// </summary>
         public float pavementOverride = -1f;
         public List<RoadKnot> knots = new();
 
         public float Width(GridRoadSettings settings)
         {
-            return widthOverride > 0f ? widthOverride : math.max(0.1f, settings.roadWidth);
+            return widthOverride > 0f ? widthOverride : settings.ClassWidth(roadClass);
         }
 
         public float Pavement(GridRoadSettings settings)
@@ -58,14 +61,34 @@ namespace StuMillman.TownForge
         }
     }
 
-    /// <summary>Road input stored on the state: the hand-drawn roads (edited from v2 step 2).</summary>
+    /// <summary>Road input stored on the state: the hand-drawn roads, edited with scene handles.</summary>
     [Serializable]
     public class RoadLayout
     {
-        public const int MaxHandDrawnId = 255;
+        public const int MaxHandDrawnId = RoadIds.PathsPerSource - 1;
 
         public List<RoadPath> handDrawn = new();
         /// <summary>Next id for a hand-drawn path. Ids are never reused.</summary>
         public int nextHandDrawnId = 1;
+
+        public static bool IsHandDrawn(int pathId) => pathId >= 1 && pathId <= MaxHandDrawnId;
+
+        public RoadPath Find(int pathId) => handDrawn.Find(path => path.id == pathId);
+
+        /// <summary>
+        /// Adds an empty road with the next free id, or returns null when all
+        /// <see cref="MaxHandDrawnId"/> ids have been used.
+        /// </summary>
+        public RoadPath AddPath(RoadClass roadClass)
+        {
+            if (nextHandDrawnId > MaxHandDrawnId)
+            {
+                return null;
+            }
+
+            var path = new RoadPath { id = nextHandDrawnId++, roadClass = roadClass };
+            handDrawn.Add(path);
+            return path;
+        }
     }
 }

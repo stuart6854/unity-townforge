@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Linq;
-using Clipper2Lib;
 using NUnit.Framework;
 using Unity.Mathematics;
 
@@ -9,51 +8,18 @@ namespace StuMillman.TownForge.Tests
     /// <summary>v2 road network invariants: a planar graph, blocks that tile the area with the roads, stable ids.</summary>
     public class RoadNetworkTests
     {
-        private const double AreaTolerance = 0.5;
-        private const int Precision = 4;
-
         [TestCaseSource(typeof(GoldenTowns), nameof(GoldenTowns.Names))]
         public void StreetEdgesMeetOnlyAtNodes(string name)
         {
             using var town = Generate(name);
-            var edges = town.State.streets.edges;
-            for (int i = 0; i < edges.Count; i++)
-            {
-                for (int j = i + 1; j < edges.Count; j++)
-                {
-                    Assert.That(Cross(edges[i].Points2D(), edges[j].Points2D()), Is.False, $"edges {edges[i].id} and {edges[j].id} cross away from a node");
-                }
-            }
+            NetworkChecks.AssertPlanar(town.State);
         }
 
         [TestCaseSource(typeof(GoldenTowns), nameof(GoldenTowns.Names))]
         public void BlocksAndRoadsTileTheTownArea(string name)
         {
             using var town = Generate(name);
-            var state = town.State;
-            var area = ClipperUtil.AreaPaths(state);
-            var carriageway = RoadGeometry.Build(state.streets, TownArea.FromState(state)).Carriageway;
-            var blocks = new PathsD();
-            double blockSum = 0;
-            foreach (var block in state.blocks)
-            {
-                var paths = BlockGeometry.Area(block);
-                blocks.AddRange(paths);
-                blockSum += Clipper.Area(Clipper.Union(paths, new PathsD(), FillRule.EvenOdd, Precision));
-            }
-
-            var blockUnion = Clipper.Union(blocks, new PathsD(), FillRule.EvenOdd, Precision);
-            Assert.That(blockSum - Clipper.Area(blockUnion), Is.LessThan(AreaTolerance), "blocks overlap each other");
-
-            double onRoad = Clipper.Area(Clipper.Intersect(blockUnion, carriageway, FillRule.NonZero, Precision));
-            Assert.That(onRoad, Is.LessThan(AreaTolerance), "blocks overlap the carriageway");
-
-            double outside = Clipper.Area(Clipper.Difference(blockUnion, area, FillRule.NonZero, Precision));
-            Assert.That(outside, Is.LessThan(AreaTolerance), "blocks reach outside the town area");
-
-            var covered = Clipper.Union(blockUnion, carriageway, FillRule.NonZero, Precision);
-            double uncovered = Clipper.Area(Clipper.Difference(area, covered, FillRule.NonZero, Precision));
-            Assert.That(uncovered, Is.LessThan(4.0 * (state.blocks.Count + 1)), "part of the area is neither block nor road");
+            NetworkChecks.AssertBlocksTileTheArea(town.State);
         }
 
         [TestCaseSource(typeof(GoldenTowns), nameof(GoldenTowns.Names))]
@@ -61,9 +27,7 @@ namespace StuMillman.TownForge.Tests
         {
             using var town = Generate(name);
             var state = town.State;
-            AssertUnique(state.streets.nodes.Select(n => n.id), "node");
-            AssertUnique(state.streets.edges.Select(e => e.id), "edge");
-            AssertUnique(state.blocks.Select(b => b.id), "block");
+            NetworkChecks.AssertUniqueIds(state);
 
             var edgeIds = state.streets.edges.Select(e => e.id).ToList();
             var blockIds = state.blocks.Select(b => b.id).ToList();
@@ -141,28 +105,6 @@ namespace StuMillman.TownForge.Tests
             town.GenerateAll(StageId.Roads);
             Assert.That(town.State.blocks, Is.Not.Empty);
             return town;
-        }
-
-        private static void AssertUnique(IEnumerable<int> ids, string what)
-        {
-            var list = ids.ToList();
-            Assert.That(list.Distinct().Count(), Is.EqualTo(list.Count), $"{what} ids repeat");
-        }
-
-        private static bool Cross(List<float2> a, List<float2> b)
-        {
-            for (int i = 0; i + 1 < a.Count; i++)
-            {
-                for (int j = 0; j + 1 < b.Count; j++)
-                {
-                    if (Polygon2D.SegmentsCross(a[i], a[i + 1], b[j], b[j + 1]))
-                    {
-                        return true;
-                    }
-                }
-            }
-
-            return false;
         }
     }
 }

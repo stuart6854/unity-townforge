@@ -20,7 +20,7 @@ namespace StuMillman.TownForge
             var state = context.State;
             var settings = state.roadSettings;
             var area = TownArea.FromState(state);
-            if (!area.IsValid)
+            if (settings.generator != RoadGenerator.Grid || !area.IsValid)
             {
                 return;
             }

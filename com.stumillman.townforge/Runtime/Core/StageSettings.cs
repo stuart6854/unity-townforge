@@ -4,23 +4,54 @@ using UnityEngine;
 
 namespace StuMillman.TownForge
 {
+    /// <summary>Where the generated roads come from. Hand-drawn roads are always added.</summary>
+    public enum RoadGenerator
+    {
+        /// <summary>Only hand-drawn roads.</summary>
+        None,
+        /// <summary>A grid across the bounds, plus any hand-drawn roads.</summary>
+        Grid,
+    }
+
+    /// <summary>Road settings: the generator, its grid, and the width of each road class.</summary>
     [Serializable]
     public class GridRoadSettings
     {
+        [Tooltip("Generated roads. Hand-drawn roads are always added; generated roads give way to them where they run alongside.")]
+        public RoadGenerator generator = RoadGenerator.Grid;
+
         [Tooltip("Distance between road centre lines (x = along the grid's X axis, y = along its Z axis).")]
         public float2 blockSize = new(60f, 44f);
 
         [Tooltip("Random variation of each spacing, as a fraction of the block size.")]
         [Range(0f, 0.45f)] public float spacingJitter = 0.15f;
 
-        [Tooltip("Kerb to kerb.")]
+        [Tooltip("Kerb to kerb, for Main roads (the grid's roads are Main).")]
         [Min(1f)] public float roadWidth = 8f;
+
+        [Tooltip("Kerb to kerb, for Secondary roads.")]
+        [Min(1f)] public float secondaryWidth = 6f;
+
+        [Tooltip("Kerb to kerb, for Alleys.")]
+        [Min(1f)] public float alleyWidth = 4f;
 
         [Tooltip("Pavement along each side of a road, inside the block. 0 = no pavement.")]
         [Min(0f)] public float pavementWidth = 2.5f;
 
         [Tooltip("Rotation of the road grid around Y.")]
         public float yawDegrees;
+
+        /// <summary>Kerb-to-kerb width of a road class.</summary>
+        public float ClassWidth(RoadClass roadClass)
+        {
+            float width = roadClass switch
+            {
+                RoadClass.Secondary => secondaryWidth,
+                RoadClass.Alley => alleyWidth,
+                _ => roadWidth,
+            };
+            return Mathf.Max(0.1f, width);
+        }
     }
 
     [Serializable]

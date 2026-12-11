@@ -4,8 +4,8 @@ using UnityEngine;
 namespace StuMillman.TownForge
 {
     /// <summary>
-    /// v2 road stage: collects road paths from its sources (the grid for now; hand-drawn roads and
-    /// other generators later), resolves them into the street graph, then builds the blocks.
+    /// v2 road stage: collects road paths from its sources (hand-drawn roads, then the grid),
+    /// resolves them into the street graph, then builds the blocks.
     /// Block kind edits belong to this stage: they're kept while they still match a block.
     /// </summary>
     public sealed class NetworkRoadStage : IGenerationStage
@@ -16,7 +16,7 @@ namespace StuMillman.TownForge
         public NetworkRoadStage(IBlockBuilder blockBuilder = null, IEnumerable<IRoadSource> sources = null)
         {
             _blockBuilder = blockBuilder ?? new NetworkBlockBuilder();
-            _sources = sources != null ? new List<IRoadSource>(sources) : new List<IRoadSource> { new GridRoadSource() };
+            _sources = sources != null ? new List<IRoadSource>(sources) : new List<IRoadSource> { new HandDrawnRoadSource(), new GridRoadSource() };
         }
 
         public StageId Id => StageId.Roads;
