@@ -14,6 +14,11 @@ namespace StuMillman.TownForge
         [Tooltip("Added to every lot in the district. Building entries can require them.")]
         public List<string> tags = new();
 
+        [Tooltip("How blocks are split into lots. Empty uses detached plots.")]
+        [SerializeReference]
+        public ILotStrategy lotStrategy = new FrontageLotStrategy();
+
+        [Tooltip("Frontage and depth ranges. Terraced lots take their width from the buildings instead.")]
         public LotSettings lots = new();
         public BuildingSettings buildings = new();
 

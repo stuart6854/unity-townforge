@@ -11,7 +11,7 @@ namespace StuMillman.TownForge
     /// N × <see cref="floorPitch"/>; the top goes where the next floor would.
     /// </summary>
     [Serializable]
-    public class StackedBuildingProvider : IBuildingProvider
+    public class StackedBuildingProvider : IBuildingProvider, IFootprintSource
     {
         [Min(0f)] public float weight = 1f;
 
@@ -43,6 +43,14 @@ namespace StuMillman.TownForge
         [SerializeField, HideInInspector] private float _measuredYaw;
 
         public float Weight => weight;
+
+        public void CollectFootprints(IReadOnlyList<string> tags, float providerWeight, List<FootprintOption> output)
+        {
+            if (basePrefab != null && footprint.x > 0.01f && footprint.y > 0.01f && BuildingRequest.HasAll(tags, requiredTags))
+            {
+                output.Add(new FootprintOption { size = footprint, weight = providerWeight });
+            }
+        }
 
         /// <summary>Re-measures if auto-measure is on and the base, first floor or turn changed (or <paramref name="force"/>).</summary>
         public bool Measure(bool force = false)

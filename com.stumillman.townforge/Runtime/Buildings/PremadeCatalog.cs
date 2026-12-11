@@ -85,12 +85,43 @@ namespace StuMillman.TownForge
 
     /// <summary>Places one premade building from a catalog, picked by weight from the entries that fit.</summary>
     [Serializable]
-    public class PremadeBuildingProvider : IBuildingProvider
+    public class PremadeBuildingProvider : IBuildingProvider, IFootprintSource
     {
         [Min(0f)] public float weight = 1f;
         public PremadeCatalog catalog;
 
         public float Weight => weight;
+
+        public void CollectFootprints(IReadOnlyList<string> tags, float providerWeight, List<FootprintOption> output)
+        {
+            if (catalog == null)
+            {
+                return;
+            }
+
+            float total = 0f;
+            foreach (var entry in catalog.entries)
+            {
+                if (entry != null && entry.IsUsable && BuildingRequest.HasAll(tags, entry.requiredTags))
+                {
+                    total += entry.weight;
+                }
+            }
+
+            if (total <= 0f)
+            {
+                return;
+            }
+
+            // Share the provider's weight between its entries, as the Buildings stage does.
+            foreach (var entry in catalog.entries)
+            {
+                if (entry != null && entry.IsUsable && BuildingRequest.HasAll(tags, entry.requiredTags))
+                {
+                    output.Add(new FootprintOption { size = entry.footprint, weight = providerWeight * entry.weight / total });
+                }
+            }
+        }
 
         public bool TryBuild(BuildingRequest request, ref Unity.Mathematics.Random rng, List<PiecePlacement> output)
         {

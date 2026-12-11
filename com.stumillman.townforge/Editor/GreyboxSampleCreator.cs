@@ -66,8 +66,8 @@ namespace StuMillman.TownForge.Editor
 
             EditorUtility.SetDirty(catalog);
 
-            var suburb = CreateProfile("Greybox Suburb", "suburb", catalog, new LotSettings(), new BuildingSettings { frontSetback = 3f, sideGap = 1.5f });
-            var downtown = CreateProfile("Greybox Downtown", "downtown", catalog,
+            var suburb = CreateProfile("Greybox Suburb", "suburb", catalog, new FrontageLotStrategy(), new LotSettings(), new BuildingSettings { frontSetback = 3f, sideGap = 1.5f });
+            var downtown = CreateProfile("Greybox Downtown", "downtown", catalog, new TerracedLotStrategy(),
                 new LotSettings { minFrontage = 9f, maxFrontage = 16f, minDepth = 10f, maxDepth = 18f },
                 new BuildingSettings { frontSetback = 0f, sideGap = 0f, fillFrontage = true });
 
@@ -86,10 +86,11 @@ namespace StuMillman.TownForge.Editor
             Debug.Log($"TownForge: greybox sample created in {Folder}. Assign 'Greybox Town' to a Town Forge Builder, and 'Road' as its road material.");
         }
 
-        private static DistrictProfile CreateProfile(string name, string tag, PremadeCatalog catalog, LotSettings lots, BuildingSettings buildings)
+        private static DistrictProfile CreateProfile(string name, string tag, PremadeCatalog catalog, ILotStrategy lotStrategy, LotSettings lots, BuildingSettings buildings)
         {
             var profile = LoadOrCreate<DistrictProfile>($"{Folder}/{name}.asset");
             profile.tags = new List<string> { tag };
+            profile.lotStrategy = lotStrategy;
             profile.lots = lots;
             profile.buildings = buildings;
             profile.providers = new List<IBuildingProvider> { new PremadeBuildingProvider { catalog = catalog } };

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Unity.Mathematics;
 
 namespace StuMillman.TownForge
 {
@@ -20,6 +21,12 @@ namespace StuMillman.TownForge
         /// <summary>True when the lot has every tag in <paramref name="required"/>.</summary>
         public bool HasTags(List<string> required)
         {
+            return HasAll(Lot.tags, required);
+        }
+
+        /// <summary>True when <paramref name="have"/> contains every non-empty tag in <paramref name="required"/>.</summary>
+        public static bool HasAll(IReadOnlyList<string> have, List<string> required)
+        {
             if (required == null)
             {
                 return true;
@@ -27,7 +34,21 @@ namespace StuMillman.TownForge
 
             foreach (var tag in required)
             {
-                if (!string.IsNullOrEmpty(tag) && !Lot.tags.Contains(tag))
+                if (string.IsNullOrEmpty(tag))
+                {
+                    continue;
+                }
+
+                bool found = false;
+                if (have != null)
+                {
+                    for (int i = 0; i < have.Count && !found; i++)
+                    {
+                        found = have[i] == tag;
+                    }
+                }
+
+                if (!found)
                 {
                     return false;
                 }
@@ -35,6 +56,26 @@ namespace StuMillman.TownForge
 
             return true;
         }
+    }
+
+    /// <summary>A building footprint a provider can place (x = width along the street, y = depth).</summary>
+    public struct FootprintOption
+    {
+        public float2 size;
+        public float weight;
+    }
+
+    /// <summary>
+    /// Optional for building providers: lists the footprints they can build, so lot strategies
+    /// (for example <see cref="TerracedLotStrategy"/>) can cut lots to fit them.
+    /// </summary>
+    public interface IFootprintSource
+    {
+        /// <summary>
+        /// Adds the footprints usable on a lot with <paramref name="tags"/> (district tags only, so
+        /// entries that need "corner" are left out). Weights are multiplied by <paramref name="providerWeight"/>.
+        /// </summary>
+        void CollectFootprints(IReadOnlyList<string> tags, float providerWeight, List<FootprintOption> output);
     }
 
     /// <summary>

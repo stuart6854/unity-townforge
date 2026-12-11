@@ -26,6 +26,11 @@ All stage output, seeds and designer overrides are stored in a `TownGenerationSt
 A town mixes styles through **districts**: polygons painted on the state, each pointing to a **District Profile**. Blocks outside every district use the state's default profile. A profile holds:
 
 - **Tags** added to every lot (for example `suburb`, `downtown`). Lots touching two crossing roads also get `corner`.
+- **Lot strategy**, how blocks are split:
+  - `FrontageLotStrategy` – detached plots of random width along each road (suburbs).
+  - `TerracedLotStrategy` – picks a building first and cuts each lot to its width, so buildings stand wall to wall (downtown). Use with Fill Frontage on and a side gap of 0. It reads building widths from the profile's providers, so after changing a catalog, regenerate Lots.
+  - `WholeBlockLotStrategy` – one lot per block (warehouses, landmarks).
+  - Frontage and terraced lots can reserve a lot at each block corner first (tagged `corner`).
 - **Lot settings**: frontage and depth ranges.
 - **Building settings**: front set-back, side gap (0 = terraced), and whether to prefer buildings that fill the frontage.
 - **Building providers**, picked per lot by weight:

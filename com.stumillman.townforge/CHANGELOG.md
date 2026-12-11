@@ -1,6 +1,16 @@
 # Changelog
 
 ## [0.1.0] - Unreleased
+### Added (lot strategies)
+- `ILotStrategy` on `DistrictProfile` (`[SerializeReference]`, picked from a menu in the profile inspector): `FrontageLotStrategy` (detached plots, the previous behaviour), `TerracedLotStrategy` (building-first: lot widths come from the providers' footprints, so rows are wall to wall) and `WholeBlockLotStrategy` (one lot per block).
+- Optional corner reservation: a lot at each convex block corner where two roads cross, spanning both rows' depths and tagged `corner`.
+- `IFootprintSource` (implemented by the premade and stacked providers) lists the footprints a provider can build.
+- `EdgeLotSplitter` and `LotSplitContext`: shared edge-walking lot cutter for custom strategies.
+
+### Changed (lot strategies)
+- Lots along an edge now start and stop where the edge is still free (after corners and earlier rows), instead of being clipped into slivers.
+- Greybox Downtown uses terraced lots.
+
 ### Added (districts and building providers)
 - **Districts**: polygons on the state, each with a `DistrictProfile` (tags, lot settings, building settings, building providers). Blocks use the district under their centre; the rest use `defaultProfile`. Scene handles, gizmo colours and an Add District button in the builder inspector.
 - Lots record their district and tags (profile tags, plus `corner` when they touch a crossing road).
