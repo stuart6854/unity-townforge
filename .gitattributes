@@ -1,0 +1,20 @@
+* text=auto
+
+*.cs         text diff=csharp
+*.asmdef     text
+*.json       text
+*.md         text
+
+# Unity YAML
+*.unity      text merge=unityyamlmerge eol=lf
+*.prefab     text merge=unityyamlmerge eol=lf
+*.asset      text merge=unityyamlmerge eol=lf
+*.mat        text merge=unityyamlmerge eol=lf
+*.meta       text eol=lf
+
+# Binary
+*.png  binary
+*.jpg  binary
+*.fbx  binary
+*.psd  binary
+*.wav  binary
