@@ -12,6 +12,7 @@ namespace StuMillman.TownForge
         private readonly List<float2> _outer;
         private readonly List<List<float2>> _holes = new();
         private readonly List<float> _crossings = new();
+        private readonly List<float2> _shrunk = new();
 
         public TownArea(IEnumerable<float2> outer, IEnumerable<IEnumerable<float2>> holes = null)
         {
@@ -65,25 +66,43 @@ namespace StuMillman.TownForge
             return true;
         }
 
-        /// <summary>True if the polygon lies fully inside the area (no edge crossings, no hole inside it).</summary>
-        public bool ContainsPolygon(IReadOnlyList<float2> polygon)
+        /// <summary>
+        /// True if the polygon lies fully inside the area (no edge crossings, no area vertex inside it).
+        /// The polygon is shrunk by <paramref name="tolerance"/> towards its centroid first, so a
+        /// polygon touching the boundary counts as inside on every side.
+        /// </summary>
+        public bool ContainsPolygon(IReadOnlyList<float2> polygon, float tolerance = 0.01f)
         {
+            if (polygon.Count < 3)
+            {
+                return false;
+            }
+
+            float2 centre = Polygon2D.Centroid(polygon);
+            _shrunk.Clear();
             for (int i = 0; i < polygon.Count; i++)
             {
-                if (!Contains(polygon[i]))
+                float2 toCentre = centre - polygon[i];
+                float distance = math.length(toCentre);
+                _shrunk.Add(distance > tolerance ? polygon[i] + toCentre / distance * tolerance : centre);
+            }
+
+            for (int i = 0; i < _shrunk.Count; i++)
+            {
+                if (!Contains(_shrunk[i]))
                 {
                     return false;
                 }
             }
 
-            if (EdgesCross(polygon, _outer))
+            if (EdgesCross(_shrunk, _outer) || AnyVertexInside(_outer, _shrunk))
             {
                 return false;
             }
 
             foreach (var hole in _holes)
             {
-                if (EdgesCross(polygon, hole) || Polygon2D.Contains(polygon, hole[0]))
+                if (EdgesCross(_shrunk, hole) || AnyVertexInside(hole, _shrunk))
                 {
                     return false;
                 }
@@ -146,6 +165,20 @@ namespace StuMillman.TownForge
                     intervals.Add(new float2(a, b));
                 }
             }
+        }
+
+        /// <summary>True if any vertex of <paramref name="points"/> lies inside <paramref name="polygon"/>.</summary>
+        private static bool AnyVertexInside(IReadOnlyList<float2> points, IReadOnlyList<float2> polygon)
+        {
+            for (int i = 0; i < points.Count; i++)
+            {
+                if (Polygon2D.Contains(polygon, points[i]))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static bool EdgesCross(IReadOnlyList<float2> a, IReadOnlyList<float2> b)

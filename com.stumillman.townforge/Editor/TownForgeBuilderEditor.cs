@@ -133,12 +133,13 @@ namespace StuMillman.TownForge.Editor
                         {
                             if (GUILayout.Button("Generate"))
                             {
-                                RunGenerate(generator, id, () => generator.Generate(id));
+                                // A stale stage had its inputs or settings changed, so its own edits are at risk too.
+                                RunGenerate(generator, id, status == StageStatus.Stale, () => generator.Generate(id));
                             }
 
                             if (GUILayout.Button("Re-roll"))
                             {
-                                RunGenerate(generator, id, () => generator.Reroll(id));
+                                RunGenerate(generator, id, true, () => generator.Reroll(id));
                             }
                         }
 
@@ -201,10 +202,11 @@ namespace StuMillman.TownForge.Editor
                 if (GUILayout.Button(new GUIContent("Delete Lot", "Needs the Lots stage generated but not accepted.")))
                 {
                     int lotId = lot.id;
-                    RunGenerate(generator, StageId.Lots, () =>
+                    float2 centroid = lot.Centroid;
+                    RunGenerate(generator, StageId.Lots, false, () =>
                     {
                         Undo.RecordObject(state, "Delete lot");
-                        state.lotOverrides.Add(new LotOverride { lotId = lotId, kind = LotOverrideKind.Delete });
+                        state.lotOverrides.Add(new LotOverride { lotId = lotId, centroid = centroid, kind = LotOverrideKind.Delete });
                         generator.Generate(StageId.Lots);
                         _selectedLotId = -1;
                     });
@@ -243,12 +245,12 @@ namespace StuMillman.TownForge.Editor
             }
         }
 
-        private void RunGenerate(TownGenerator generator, StageId id, Action action)
+        private void RunGenerate(TownGenerator generator, StageId id, bool includeStageEdits, Action action)
         {
-            if (generator.WouldDiscardDesignerEdits(id) &&
+            if (generator.WouldDiscardDesignerEdits(id, includeStageEdits) &&
                 !EditorUtility.DisplayDialog(
                     "TownForge",
-                    $"Regenerating {id} discards edits made in later stages (deleted or edited lots, re-rolled or locked buildings). Continue?",
+                    $"Regenerating {id} may discard designer edits (deleted or edited lots, re-rolled or locked buildings). Continue?",
                     "Continue",
                     "Cancel"))
             {

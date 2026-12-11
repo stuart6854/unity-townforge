@@ -91,11 +91,14 @@ namespace StuMillman.TownForge
 
         /// <summary>
         /// True if regenerating <paramref name="id"/> would discard designer edits in a later stage.
+        /// With <paramref name="includeStage"/>, the stage's own edits count too: pass it when the
+        /// stage's seed or settings changed (a re-roll, or generating a stale stage), since its own
+        /// edits may then no longer match anything.
         /// Ask the user before calling <see cref="Generate"/> or <see cref="Reroll"/> when this is true.
         /// </summary>
-        public bool WouldDiscardDesignerEdits(StageId id)
+        public bool WouldDiscardDesignerEdits(StageId id, bool includeStage = false)
         {
-            for (int i = (int)id + 1; i < StageCount; i++)
+            for (int i = includeStage ? (int)id : (int)id + 1; i < StageCount; i++)
             {
                 var stage = _stages[i];
                 if (stage != null && stage.HasDesignerEdits(_state))

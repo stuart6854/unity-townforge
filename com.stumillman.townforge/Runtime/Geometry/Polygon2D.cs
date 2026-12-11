@@ -67,26 +67,31 @@ namespace StuMillman.TownForge
         /// <summary>
         /// Adds the parameter t of every point where the infinite line origin + t * direction
         /// crosses an edge of the polygon.
+        /// Each vertex is classified once as left or right of the line, and an edge counts only
+        /// when its ends are on different sides. A line through a vertex is therefore never missed,
+        /// and edges lying along the line are ignored consistently.
         /// </summary>
         public static void AddLineCrossings(IReadOnlyList<float2> polygon, float2 origin, float2 direction, List<float> results)
         {
+            float lengthSq = math.lengthsq(direction);
+            if (lengthSq < 1e-12f)
+            {
+                return;
+            }
+
             for (int i = 0, j = polygon.Count - 1; i < polygon.Count; j = i++)
             {
                 float2 a = polygon[j];
-                float2 edge = polygon[i] - a;
-                float denominator = Cross(direction, edge);
-                if (math.abs(denominator) < 1e-6f)
+                float2 b = polygon[i];
+                float sideA = Cross(direction, a - origin);
+                float sideB = Cross(direction, b - origin);
+                if (sideA >= 0f == sideB >= 0f)
                 {
                     continue;
                 }
 
-                float2 toA = a - origin;
-                float t = Cross(toA, edge) / denominator;
-                float u = Cross(toA, direction) / denominator;
-                if (u >= 0f && u <= 1f)
-                {
-                    results.Add(t);
-                }
+                float2 hit = a + (b - a) * (sideA / (sideA - sideB));
+                results.Add(math.dot(hit - origin, direction) / lengthSq);
             }
         }
 

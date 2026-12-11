@@ -7,7 +7,10 @@ namespace StuMillman.TownForge
     [Serializable]
     public class Lot
     {
-        /// <summary>Stable ID. Deterministic for the same roads and lot-stage seed.</summary>
+        /// <summary>
+        /// Stable ID built from the lot's place in the grid (block, row, index in row).
+        /// Same roads give the same IDs; overrides also check the lot centre.
+        /// </summary>
         public int id;
         public int blockId;
         /// <summary>Counter-clockwise outline (seen from above).</summary>
@@ -20,6 +23,21 @@ namespace StuMillman.TownForge
         public float frontageWidth;
         /// <summary>Distance from the front to the back.</summary>
         public float depth;
+
+        /// <summary>Centre of the outline on the XZ plane.</summary>
+        public float2 Centroid
+        {
+            get
+            {
+                float2 sum = float2.zero;
+                foreach (var point in outline)
+                {
+                    sum += point.xz;
+                }
+
+                return outline.Count > 0 ? sum / outline.Count : float2.zero;
+            }
+        }
     }
 
     public enum LotOverrideKind
@@ -29,13 +47,19 @@ namespace StuMillman.TownForge
     }
 
     /// <summary>
-    /// A designer edit to a generated lot, matched by lot ID. Valid while the roads are
-    /// unchanged; a road re-roll clears all overrides.
+    /// A designer edit to a generated lot. It applies only to a lot with the same ID whose
+    /// centre is still within <see cref="MatchTolerance"/> of <see cref="centroid"/>, so it can't
+    /// land on a different lot after a lot re-roll or settings change. Edits that no longer match
+    /// are removed. A road re-roll clears all overrides.
     /// </summary>
     [Serializable]
     public class LotOverride
     {
+        public const float MatchTolerance = 0.5f;
+
         public int lotId;
+        /// <summary>Centre of the lot (XZ) when the edit was made.</summary>
+        public float2 centroid;
         public LotOverrideKind kind;
         /// <summary>Only used when <see cref="kind"/> is <see cref="LotOverrideKind.ReplaceOutline"/>.</summary>
         public List<float3> outline = new();

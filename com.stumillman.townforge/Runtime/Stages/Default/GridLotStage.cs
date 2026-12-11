@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Unity.Mathematics;
+using UnityEngine;
 
 namespace StuMillman.TownForge
 {
@@ -10,7 +11,15 @@ namespace StuMillman.TownForge
     /// </summary>
     public sealed class GridLotStage : IGenerationStage
     {
+        private const int MaxLotsPerRow = 1024;
+
         public StageId Id => StageId.Lots;
+
+        /// <summary>Lot ID from its place in the grid: block, row (0 or 1), index along the row.</summary>
+        public static int MakeLotId(int blockIndex, int row, int indexInRow)
+        {
+            return (blockIndex * 2 + row) * MaxLotsPerRow + indexInRow + 1;
+        }
 
         public void Generate(GenerationContext context)
         {
@@ -29,19 +38,20 @@ namespace StuMillman.TownForge
             var us = WithExtents(grid.uLines, grid.min.x, grid.max.x);
             var vs = WithExtents(grid.vLines, grid.min.y, grid.max.y);
             float halfRoad = grid.roadWidth * 0.5f;
-            float minFrontage = settings.minFrontage;
-            float maxFrontage = math.max(settings.minFrontage, settings.maxFrontage);
-            float minDepth = settings.minDepth;
+            // [Min] only applies in the Inspector; clamp here so code-set values can't stall the loops.
+            float minFrontage = math.max(1f, settings.minFrontage);
+            float maxFrontage = math.max(minFrontage, settings.maxFrontage);
+            float minDepth = math.max(1f, settings.minDepth);
 
-            int blockId = 0;
-            int lotId = 1;
             var corners = new List<float2>(4);
+            int blocksPerColumn = vs.Count - 1;
 
             for (int i = 0; i + 1 < us.Count; i++)
             {
                 for (int j = 0; j + 1 < vs.Count; j++)
                 {
-                    blockId++;
+                    int blockIndex = i * blocksPerColumn + j;
+                    int blockId = blockIndex + 1;
                     bool roadU0 = i > 0;
                     bool roadU1 = i + 1 < us.Count - 1;
                     bool roadV0 = j > 0;
@@ -84,13 +94,15 @@ namespace StuMillman.TownForge
                     for (int row = 0; row < rowCount; row++)
                     {
                         float rowStart = short0 + row * rowDepth;
-                        float rowEnd = rowStart + rowDepth;
+                        // Use the exact block edge for the last row, so it lands on the boundary precisely.
+                        float rowEnd = row == rowCount - 1 ? short1 : rowStart + rowDepth;
                         // Row 0 faces the short0 road; row 1 (or a lone row without that road) faces short1.
                         float frontSign = twoRows ? (row == 0 ? -1f : 1f) : (roadShort0 ? -1f : 1f);
                         float2 front = shortAxis * frontSign;
 
                         float position = long0;
-                        while (long1 - position >= minFrontage)
+                        int indexInRow = 0;
+                        while (long1 - position >= minFrontage && indexInRow < MaxLotsPerRow)
                         {
                             float width = rng.NextFloat(minFrontage, maxFrontage);
                             if (long1 - (position + width) < minFrontage)
@@ -114,8 +126,8 @@ namespace StuMillman.TownForge
                                 corners.Add(grid.ToPlane(rowStart, position + width));
                             }
 
-                            // IDs are allocated even for dropped lots, so they depend only on the grid.
-                            int id = lotId++;
+                            // IDs come from the lot's place in the grid, so dropped lots don't shift others.
+                            int id = MakeLotId(blockIndex, row, indexInRow++);
                             if (area.ContainsPolygon(corners))
                             {
                                 state.lots.Add(CreateLot(id, blockId, corners, front, width, rowDepth, context.Heights));
@@ -170,9 +182,15 @@ namespace StuMillman.TownForge
 
         private static void ApplyOverrides(TownGenerationState state)
         {
+            int removed = state.lotOverrides.RemoveAll(edit => FindMatchingLot(state, edit) < 0);
+            if (removed > 0)
+            {
+                Debug.LogWarning($"TownForge: {removed} lot edit(s) no longer match a lot and were removed.");
+            }
+
             foreach (var edit in state.lotOverrides)
             {
-                int index = state.lots.FindIndex(lot => lot.id == edit.lotId);
+                int index = FindMatchingLot(state, edit);
                 if (index < 0)
                 {
                     continue;
@@ -191,6 +209,19 @@ namespace StuMillman.TownForge
                         break;
                 }
             }
+        }
+
+        /// <summary>Index of the lot the edit belongs to: same ID and centre still in place. -1 if none.</summary>
+        private static int FindMatchingLot(TownGenerationState state, LotOverride edit)
+        {
+            int index = state.lots.FindIndex(lot => lot.id == edit.lotId);
+            if (index < 0)
+            {
+                return -1;
+            }
+
+            float distance = math.distance(state.lots[index].Centroid, edit.centroid);
+            return distance <= LotOverride.MatchTolerance ? index : -1;
         }
 
         private static List<float> WithExtents(List<float> lines, float min, float max)

@@ -30,7 +30,6 @@ namespace StuMillman.TownForge
             }
 
             grid.yawDegrees = settings.yawDegrees;
-            grid.roadWidth = settings.roadWidth;
             float2 axisU = grid.AxisU;
             float2 axisV = grid.AxisV;
             area.GetProjectedBounds(axisU, axisV, out float2 min, out float2 max);
@@ -41,8 +40,12 @@ namespace StuMillman.TownForge
             BuildLines(ref rng, min.x, max.x, settings.blockSize.x, settings.spacingJitter, grid.uLines);
             BuildLines(ref rng, min.y, max.y, settings.blockSize.y, settings.spacingJitter, grid.vLines);
 
-            var builder = new GraphBuilder(state.streets, context.Heights, settings.roadWidth);
+            float roadWidth = math.max(0.1f, settings.roadWidth);
+            grid.roadWidth = roadWidth;
+            var builder = new GraphBuilder(state.streets, context.Heights, roadWidth);
             var intervals = new List<float2>();
+            // Pieces shorter than a road is wide (slivers at concave corners) are skipped.
+            float minRoadLength = roadWidth;
 
             // Roads running along v, one per u line.
             for (int i = 0; i < grid.uLines.Count; i++)
@@ -52,6 +55,11 @@ namespace StuMillman.TownForge
                 area.ClipLine(grid.ToPlane(u, 0f), axisV, min.y - 1f, max.y + 1f, intervals);
                 foreach (var interval in intervals)
                 {
+                    if (interval.y - interval.x < minRoadLength)
+                    {
+                        continue;
+                    }
+
                     builder.AddLine(interval, grid.vLines, t => grid.ToPlane(u, t), j => LatticeKey(uIndex, j));
                 }
             }
@@ -64,6 +72,11 @@ namespace StuMillman.TownForge
                 area.ClipLine(grid.ToPlane(0f, v), axisU, min.x - 1f, max.x + 1f, intervals);
                 foreach (var interval in intervals)
                 {
+                    if (interval.y - interval.x < minRoadLength)
+                    {
+                        continue;
+                    }
+
                     builder.AddLine(interval, grid.uLines, t => grid.ToPlane(t, v), i => LatticeKey(i, vIndex));
                 }
             }
