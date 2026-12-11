@@ -123,7 +123,9 @@ namespace StuMillman.TownForge
                 float length = RayExit(outline, door, front);
                 if (length >= kit.minPathLength)
                 {
-                    AddStrip(record, blockers, DressingStripKind.Path, door + front * length, door, kit.pathWidth);
+                    // Run on under the building: footprints include the roof overhang, so the wall
+                    // or steps stand a little behind the door point. The building hides the rest.
+                    AddStrip(record, blockers, DressingStripKind.Path, door + front * length, door - front * kit.pathUnderBuilding, kit.pathWidth);
                 }
             }
 

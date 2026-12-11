@@ -44,6 +44,8 @@ namespace StuMillman.TownForge
         [Min(0.2f)] public float pathWidth = 1.2f;
         [Tooltip("Paths shorter than this (buildings at the pavement) are left out.")]
         [Min(0f)] public float minPathLength = 1f;
+        [Tooltip("How far the path runs on past the door point, under the building, so it meets the wall or steps behind a roof overhang.")]
+        [Min(0f)] public float pathUnderBuilding = 1f;
 
         [Header("Driveways")]
         [Tooltip("Empty uses the path material.")]

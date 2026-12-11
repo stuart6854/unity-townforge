@@ -11,6 +11,7 @@
 - Buildings stand at kerb height (level with the pavement and dressed lots). `PremadeEntry` and `StackedBuildingProvider` gain `heightOffset` (sink a plinth, lift a low building) and `doorOffset` (where paths lead); the street preview marks the door.
 - Frontage lots: a leftover too short for its own lot is now split with the last lot when absorbing it would exceed the max frontage, instead of making one lot up to max + min wide.
 - Fences fill each run end to end (slight overlaps) instead of leaving gaps at the ends.
+- Paths run on under the building (`DressingKit.pathUnderBuilding`, default 1 m) so they meet the wall or steps behind a roof overhang.
 - State data version 5: dressing is stored per lot (`DressingRecord`). `MeshData` is shared by the road and dressing meshes. `TownGenerationState.KerbHeight` gives the kerb height with or without a road kit.
 
 ### Added (front picker)
