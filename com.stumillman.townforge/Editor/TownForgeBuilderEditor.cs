@@ -1,0 +1,388 @@
+using System;
+using System.Collections.Generic;
+using Unity.Mathematics;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+
+namespace StuMillman.TownForge.Editor
+{
+    /// <summary>
+    /// Temporary v1 workflow UI on the builder: area and stage settings, stage buttons,
+    /// lot selection and per-lot actions, and scene handles for the area polygons.
+    /// </summary>
+    [CustomEditor(typeof(TownForgeBuilder))]
+    public class TownForgeBuilderEditor : UnityEditor.Editor
+    {
+        private int _selectedLotId = -1;
+        private bool _editAreas;
+        private SerializedObject _stateObject;
+
+        private TownForgeBuilder Builder => (TownForgeBuilder)target;
+
+        public override void OnInspectorGUI()
+        {
+            DrawDefaultInspector();
+
+            var state = Builder.State;
+            if (state == null)
+            {
+                EditorGUILayout.HelpBox("Assign a Town Generation State asset, or create one.", MessageType.Info);
+                if (GUILayout.Button("Create State Asset"))
+                {
+                    CreateStateAsset();
+                }
+
+                return;
+            }
+
+            var generator = CreateGenerator(state);
+            EditorGUILayout.Space();
+            DrawSettings(state, generator);
+            EditorGUILayout.Space();
+            DrawStages(generator);
+            EditorGUILayout.Space();
+            DrawSelectedLot(state, generator);
+        }
+
+        private TownGenerator CreateGenerator(TownGenerationState state)
+        {
+            var generator = Builder.CreateGenerator();
+            generator.BeforeChange += label => Undo.RecordObject(state, label);
+            return generator;
+        }
+
+        private void DrawSettings(TownGenerationState state, TownGenerator generator)
+        {
+            if (_stateObject == null || _stateObject.targetObject != state)
+            {
+                _stateObject = new SerializedObject(state);
+            }
+
+            _stateObject.Update();
+            EditorGUILayout.LabelField("Town", EditorStyles.boldLabel);
+
+            EditorGUI.BeginChangeCheck();
+            _editAreas = EditorGUILayout.Toggle(new GUIContent("Edit Areas In Scene", "Show handles to move the bounds and ignore-area points."), _editAreas);
+            if (EditorGUI.EndChangeCheck())
+            {
+                SceneView.RepaintAll();
+            }
+
+            if (DrawProperties("bounds", "ignoreAreas", "roadSettings"))
+            {
+                generator.MarkStale(StageId.Roads);
+            }
+
+            if (DrawProperties("lotSettings"))
+            {
+                generator.MarkStale(StageId.Lots);
+            }
+
+            if (DrawProperties("pieceSet", "buildingSettings"))
+            {
+                generator.MarkStale(StageId.Buildings);
+            }
+        }
+
+        private bool DrawProperties(params string[] names)
+        {
+            EditorGUI.BeginChangeCheck();
+            foreach (var name in names)
+            {
+                EditorGUILayout.PropertyField(_stateObject.FindProperty(name), true);
+            }
+
+            if (!EditorGUI.EndChangeCheck())
+            {
+                return false;
+            }
+
+            _stateObject.ApplyModifiedProperties();
+            return true;
+        }
+
+        private void DrawStages(TownGenerator generator)
+        {
+            EditorGUILayout.LabelField("Stages", EditorStyles.boldLabel);
+
+            foreach (StageId id in Enum.GetValues(typeof(StageId)))
+            {
+                using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+                {
+                    if (!generator.HasStage(id))
+                    {
+                        EditorGUILayout.LabelField(id.ToString(), "Not implemented yet");
+                        continue;
+                    }
+
+                    var status = generator.GetStatus(id);
+                    EditorGUILayout.LabelField(id.ToString(), status.ToString(), EditorStyles.boldLabel);
+
+                    EditorGUI.BeginChangeCheck();
+                    long seed = EditorGUILayout.LongField("Seed", generator.GetSeed(id));
+                    if (EditorGUI.EndChangeCheck())
+                    {
+                        generator.SetSeed(id, (uint)Math.Clamp(seed, 1L, uint.MaxValue));
+                        EditorUtility.SetDirty(Builder.State);
+                    }
+
+                    using (new EditorGUILayout.HorizontalScope())
+                    {
+                        using (new EditorGUI.DisabledScope(!generator.CanGenerate(id)))
+                        {
+                            if (GUILayout.Button("Generate"))
+                            {
+                                RunGenerate(generator, id, () => generator.Generate(id));
+                            }
+
+                            if (GUILayout.Button("Re-roll"))
+                            {
+                                RunGenerate(generator, id, () => generator.Reroll(id));
+                            }
+                        }
+
+                        using (new EditorGUI.DisabledScope(!generator.CanAccept(id)))
+                        {
+                            if (GUILayout.Button("Accept"))
+                            {
+                                Apply(() => generator.Accept(id));
+                            }
+                        }
+
+                        using (new EditorGUI.DisabledScope(status != StageStatus.Accepted))
+                        {
+                            if (GUILayout.Button("Unaccept"))
+                            {
+                                Apply(() => generator.Unaccept(id));
+                            }
+                        }
+
+                        using (new EditorGUI.DisabledScope(status == StageStatus.Empty))
+                        {
+                            if (GUILayout.Button("Clear"))
+                            {
+                                Apply(() => generator.Clear(id));
+                            }
+                        }
+                    }
+                }
+            }
+
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button(new GUIContent("Replay All", "Rebuild every stage from the saved seeds and edits.")))
+                {
+                    Apply(generator.Replay);
+                }
+
+                if (GUILayout.Button(new GUIContent("Rebuild Scene Objects", "Recreate the generated GameObjects from the saved state.")))
+                {
+                    Apply(() => { });
+                }
+            }
+        }
+
+        private void DrawSelectedLot(TownGenerationState state, TownGenerator generator)
+        {
+            EditorGUILayout.LabelField("Selected Lot", EditorStyles.boldLabel);
+            var lot = state.lots.Find(l => l.id == _selectedLotId);
+            if (lot == null)
+            {
+                EditorGUILayout.LabelField("Click a lot marker in the Scene view to select it.", EditorStyles.miniLabel);
+                return;
+            }
+
+            EditorGUILayout.LabelField("Lot", $"#{lot.id}   {lot.frontageWidth:0.#} x {lot.depth:0.#} m");
+
+            bool canEditLots = generator.GetStatus(StageId.Lots) == StageStatus.Generated && generator.CanGenerate(StageId.Lots);
+            using (new EditorGUI.DisabledScope(!canEditLots))
+            {
+                if (GUILayout.Button(new GUIContent("Delete Lot", "Needs the Lots stage generated but not accepted.")))
+                {
+                    int lotId = lot.id;
+                    RunGenerate(generator, StageId.Lots, () =>
+                    {
+                        Undo.RecordObject(state, "Delete lot");
+                        state.lotOverrides.Add(new LotOverride { lotId = lotId, kind = LotOverrideKind.Delete });
+                        generator.Generate(StageId.Lots);
+                        _selectedLotId = -1;
+                    });
+                }
+            }
+
+            var record = state.buildings.Find(b => b.lotId == lot.id);
+            if (record == null)
+            {
+                return;
+            }
+
+            EditorGUI.BeginChangeCheck();
+            bool locked = EditorGUILayout.Toggle(new GUIContent("Lock Building", "Locked buildings are kept when the stage regenerates."), record.locked);
+            if (EditorGUI.EndChangeCheck())
+            {
+                Undo.RecordObject(state, locked ? "Lock building" : "Unlock building");
+                record.locked = locked;
+                EditorUtility.SetDirty(state);
+            }
+
+            EditorGUILayout.LabelField("Re-rolls", record.rerollCount.ToString());
+
+            bool canReroll = generator.GetStatus(StageId.Buildings) == StageStatus.Generated && !record.locked;
+            using (new EditorGUI.DisabledScope(!canReroll))
+            {
+                if (GUILayout.Button(new GUIContent("Re-roll Building", "Needs the Buildings stage generated but not accepted.")))
+                {
+                    int lotId = lot.id;
+                    Apply(() =>
+                    {
+                        Undo.RecordObject(state, "Re-roll building");
+                        new SimpleBuildingStage().RerollLot(state, lotId);
+                    });
+                }
+            }
+        }
+
+        private void RunGenerate(TownGenerator generator, StageId id, Action action)
+        {
+            if (generator.WouldDiscardDesignerEdits(id) &&
+                !EditorUtility.DisplayDialog(
+                    "TownForge",
+                    $"Regenerating {id} discards edits made in later stages (deleted or edited lots, re-rolled or locked buildings). Continue?",
+                    "Continue",
+                    "Cancel"))
+            {
+                GUIUtility.ExitGUI();
+                return;
+            }
+
+            Apply(action);
+        }
+
+        private void Apply(Action action)
+        {
+            var state = Builder.State;
+            action();
+            EditorUtility.SetDirty(state);
+            Builder.RebuildGenerated();
+            EditorSceneManager.MarkSceneDirty(Builder.gameObject.scene);
+            _stateObject?.Update();
+            SceneView.RepaintAll();
+            // Buttons can change the layout mid-draw; stop this GUI pass cleanly.
+            GUIUtility.ExitGUI();
+        }
+
+        private void CreateStateAsset()
+        {
+            string path = EditorUtility.SaveFilePanelInProject("Create Town Generation State", "TownGenerationState", "asset", "Choose where to save the state asset.");
+            if (string.IsNullOrEmpty(path))
+            {
+                return;
+            }
+
+            var asset = CreateInstance<TownGenerationState>();
+            AssetDatabase.CreateAsset(asset, path);
+            AssetDatabase.SaveAssets();
+
+            serializedObject.Update();
+            serializedObject.FindProperty("_state").objectReferenceValue = asset;
+            serializedObject.ApplyModifiedProperties();
+        }
+
+        private void OnSceneGUI()
+        {
+            var state = Builder.State;
+            if (state == null)
+            {
+                return;
+            }
+
+            using (new Handles.DrawingScope(Builder.transform.localToWorldMatrix))
+            {
+                if (_editAreas)
+                {
+                    bool changed = state.bounds != null && EditPolygon(state, state.bounds.points, Color.yellow);
+                    foreach (var area in state.ignoreAreas)
+                    {
+                        if (area != null)
+                        {
+                            changed |= EditPolygon(state, area.points, new Color(1f, 0.3f, 0.3f));
+                        }
+                    }
+
+                    if (changed)
+                    {
+                        CreateGenerator(state).MarkStale(StageId.Roads);
+                        Repaint();
+                    }
+                }
+
+                DrawLotHandles(state);
+            }
+        }
+
+        private static bool EditPolygon(TownGenerationState state, List<float2> points, Color color)
+        {
+            bool changed = false;
+            Handles.color = color;
+            for (int i = 0; i < points.Count; i++)
+            {
+                var position = new Vector3(points[i].x, 0f, points[i].y);
+                float size = HandleUtility.GetHandleSize(position) * 0.08f;
+
+                EditorGUI.BeginChangeCheck();
+                Vector3 moved = Handles.FreeMoveHandle(position, size, Vector3.zero, Handles.DotHandleCap);
+                if (EditorGUI.EndChangeCheck())
+                {
+                    Undo.RecordObject(state, "Move area point");
+                    points[i] = new float2(moved.x, moved.z);
+                    EditorUtility.SetDirty(state);
+                    changed = true;
+                }
+            }
+
+            return changed;
+        }
+
+        private void DrawLotHandles(TownGenerationState state)
+        {
+            var up = Quaternion.LookRotation(Vector3.up);
+            foreach (var lot in state.lots)
+            {
+                if (lot.outline.Count == 0)
+                {
+                    continue;
+                }
+
+                Vector3 centre = Vector3.zero;
+                foreach (var point in lot.outline)
+                {
+                    centre += (Vector3)point;
+                }
+
+                centre = centre / lot.outline.Count + new Vector3(0f, 0.2f, 0f);
+                float size = HandleUtility.GetHandleSize(centre) * 0.05f;
+                bool selected = lot.id == _selectedLotId;
+
+                Handles.color = selected ? Color.yellow : new Color(0.3f, 0.9f, 1f);
+                if (Handles.Button(centre, up, size, size * 1.5f, Handles.RectangleHandleCap))
+                {
+                    _selectedLotId = lot.id;
+                    Repaint();
+                }
+
+                if (selected)
+                {
+                    var loop = new Vector3[lot.outline.Count + 1];
+                    for (int i = 0; i < lot.outline.Count; i++)
+                    {
+                        loop[i] = (Vector3)lot.outline[i] + new Vector3(0f, 0.25f, 0f);
+                    }
+
+                    loop[^1] = loop[0];
+                    Handles.DrawAAPolyLine(4f, loop);
+                }
+            }
+        }
+    }
+}

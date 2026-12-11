@@ -1,11 +1,13 @@
 using System.Collections.Generic;
+using Unity.Mathematics;
 using UnityEngine;
 
 namespace StuMillman.TownForge
 {
     /// <summary>
-    /// The saved state of one town: inputs, per-stage seeds and status, stage outputs and
-    /// designer overrides. Regenerating from this asset always reproduces the same layout.
+    /// The saved state of one town: inputs, per-stage settings, seeds and status, stage outputs
+    /// and designer overrides. Regenerating from this asset always reproduces the same layout.
+    /// Positions are in the builder's local space.
     /// </summary>
     [CreateAssetMenu(menuName = "TownForge/Town Generation State", fileName = "TownGenerationState")]
     public class TownGenerationState : ScriptableObject
@@ -13,10 +15,17 @@ namespace StuMillman.TownForge
         /// <summary>Bump when the serialized layout changes, so old assets can be migrated.</summary>
         public int dataVersion = 1;
 
-        [Header("Inputs")]
-        public OrientedBox bounds = new OrientedBox { size = new Unity.Mathematics.float3(200f, 50f, 200f) };
-        public List<OrientedBox> ignoreVolumes = new();
+        [Header("Area")]
+        [Tooltip("Outline of the town on the XZ plane. Convex or concave.")]
+        public AreaPolygon bounds = AreaPolygon.Rectangle(new float2(240f, 180f));
+        [Tooltip("Areas inside the bounds where nothing is generated.")]
+        public List<AreaPolygon> ignoreAreas = new();
+
+        [Header("Settings")]
         public PieceSet pieceSet;
+        public GridRoadSettings roadSettings = new();
+        public LotSettings lotSettings = new();
+        public BuildingSettings buildingSettings = new();
 
         [Header("Stages (indexed by StageId)")]
         [SerializeField]
@@ -24,6 +33,7 @@ namespace StuMillman.TownForge
 
         [Header("Outputs")]
         public StreetGraph streets = new();
+        public RoadGrid roadGrid = new();
         public List<Lot> lots = new();
         /// <summary>Designer edits to lots. Replayed by lot ID after the lot stage regenerates.</summary>
         public List<LotOverride> lotOverrides = new();

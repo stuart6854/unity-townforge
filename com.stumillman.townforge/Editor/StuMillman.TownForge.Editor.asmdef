@@ -1,0 +1,19 @@
+{
+    "name": "StuMillman.TownForge.Editor",
+    "rootNamespace": "StuMillman.TownForge.Editor",
+    "references": [
+        "StuMillman.TownForge",
+        "Unity.Mathematics"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

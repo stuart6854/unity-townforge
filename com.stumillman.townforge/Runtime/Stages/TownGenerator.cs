@@ -133,6 +133,43 @@ namespace StuMillman.TownForge
             StageChanged?.Invoke(id);
         }
 
+        /// <summary>
+        /// Marks a stage and every later non-empty stage as stale, for example after the designer
+        /// changes the bounds or a stage's settings.
+        /// </summary>
+        public void MarkStale(StageId from)
+        {
+            bool anyToMark = false;
+            for (int i = (int)from; i < StageCount; i++)
+            {
+                var status = _state.GetStage((StageId)i).status;
+                if (status != StageStatus.Empty && status != StageStatus.Stale)
+                {
+                    anyToMark = true;
+                    break;
+                }
+            }
+
+            if (!anyToMark)
+            {
+                return;
+            }
+
+            BeforeChange?.Invoke($"Mark {from} stale");
+            for (int i = (int)from; i < StageCount; i++)
+            {
+                var id = (StageId)i;
+                var record = _state.GetStage(id);
+                if (record.status == StageStatus.Empty || record.status == StageStatus.Stale)
+                {
+                    continue;
+                }
+
+                record.status = StageStatus.Stale;
+                StageChanged?.Invoke(id);
+            }
+        }
+
         /// <summary>Approves a generated stage so the next stage can run.</summary>
         public void Accept(StageId id)
         {
