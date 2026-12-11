@@ -218,7 +218,7 @@ namespace StuMillman.TownForge.Editor
             }
 
             int roadEdges = block.roadEdges.FindAll(isRoad => isRoad).Count;
-            EditorGUILayout.LabelField("Block", $"#{block.id}   {block.outline.Count} corners, {roadEdges} road edges, {block.holes.Count} holes");
+            EditorGUILayout.LabelField("Block", $"#{block.id}   {block.outline.Count} corners, {roadEdges} road edges, {block.frontages.Count} frontages, {block.holes.Count} holes");
 
             bool canEdit = generator.GetStatus(StageId.Roads) == StageStatus.Generated;
             using (new EditorGUI.DisabledScope(!canEdit))

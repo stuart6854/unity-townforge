@@ -1,6 +1,12 @@
 # Changelog
 
 ## [0.1.0] - Unreleased
+### Changed (v2 roads, step 1: road network)
+- Roads come from a road network (`NetworkRoadStage`, now the default) instead of the grid stage: road sources (`IRoadSource`; the grid is `GridRoadSource`) give road paths (`RoadPath`, `RoadLayout` on the state for hand-drawn roads later), `RoadResolver` clips them to the town and finds the junctions, and `NetworkBlockBuilder` cuts the blocks out of the carriageway (`RoadGeometry`). Grid towns come out the same (checked against golden files recorded from the v1 stage, `Tests/Editor/Golden`). See `docs/design/v2-curved-roads.md`.
+- Street edges store their centreline (`points`), road path and pavement width; blocks store frontages (`BlockFrontage`: runs of the outline along one road, with the junctions at each end). `StreetEdge.controlPoints` (never used) is gone.
+- Road, junction and block ids come from the roads (`RoadIds`), not from the order they were made. **Block ids change**, so lots, buildings and dressing differ from before when the Roads stage is next generated, even with the same seeds.
+- Data version 6: saved towns are converted when opened and look the same. The first Roads generation afterwards matches block kind edits to blocks by position.
+
 ### Added (find usages)
 - Find Usages window (`UsagesWindow`, `UsageFinder`): lists every catalog, dressing kit, road kit and district profile slot that uses a prefab, material or other asset; click one to select it. Open it from Assets > TownForge > Find Usages, GameObject > TownForge > Find Usages (a generated object in the scene looks up its prefab) or Tools > TownForge > Find Usages. Its eyedropper picks an object in the Scene view, outlining the one under the mouse.
 

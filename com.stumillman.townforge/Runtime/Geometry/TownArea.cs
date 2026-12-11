@@ -167,6 +167,64 @@ namespace StuMillman.TownForge
             }
         }
 
+        /// <summary>
+        /// Adds where segment AB crosses the area's boundary (outer ring and holes), as fractions
+        /// of AB strictly between 0 and 1. Unsorted.
+        /// </summary>
+        public void AddSegmentCrossings(float2 a, float2 b, List<float> results)
+        {
+            _crossings.Clear();
+            Polygon2D.AddLineCrossings(_outer, a, b - a, _crossings);
+            foreach (var hole in _holes)
+            {
+                Polygon2D.AddLineCrossings(hole, a, b - a, _crossings);
+            }
+
+            foreach (float t in _crossings)
+            {
+                if (t > 0f && t < 1f)
+                {
+                    results.Add(t);
+                }
+            }
+        }
+
+        /// <summary>Direction of the boundary edge (outer ring or hole) nearest to a point.</summary>
+        public float2 NearestBoundaryDirection(float2 point)
+        {
+            float best = float.MaxValue;
+            float2 direction = new float2(1f, 0f);
+            Nearest(_outer, point, ref best, ref direction);
+            foreach (var hole in _holes)
+            {
+                Nearest(hole, point, ref best, ref direction);
+            }
+
+            return direction;
+        }
+
+        private static void Nearest(List<float2> ring, float2 point, ref float best, ref float2 direction)
+        {
+            for (int i = 0, j = ring.Count - 1; i < ring.Count; j = i++)
+            {
+                float2 a = ring[j];
+                float2 edge = ring[i] - a;
+                float lengthSq = math.lengthsq(edge);
+                if (lengthSq < 1e-10f)
+                {
+                    continue;
+                }
+
+                float t = math.saturate(math.dot(point - a, edge) / lengthSq);
+                float distance = math.distancesq(point, a + edge * t);
+                if (distance < best)
+                {
+                    best = distance;
+                    direction = edge / math.sqrt(lengthSq);
+                }
+            }
+        }
+
         /// <summary>True if any vertex of <paramref name="points"/> lies inside <paramref name="polygon"/>.</summary>
         private static bool AnyVertexInside(IReadOnlyList<float2> points, IReadOnlyList<float2> polygon)
         {
