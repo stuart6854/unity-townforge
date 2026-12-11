@@ -51,6 +51,12 @@ namespace StuMillman.TownForge
                 }
 
                 float width = path.Width(settings);
+                float tightest = RoadCurve.TightestRadius(width, path.Pavement(settings));
+                if (RoadCurve.MinRadius(path.knots, out _, out float2 at) < tightest)
+                {
+                    Debug.LogWarning($"TownForge: road {path.id} bends tighter than {tightest:0.#} m near {at}; its kerbs fold there. Ease the bend or narrow the road.");
+                }
+
                 foreach (var run in Clip(points, area))
                 {
                     run.path = path;
@@ -67,20 +73,10 @@ namespace StuMillman.TownForge
             BuildGraph(runs, heights, graph, settings, exitSeed);
         }
 
-        /// <summary>The path as a polyline on the XZ plane: straight segments between knots.</summary>
+        /// <summary>The path as a polyline on the XZ plane (see <see cref="RoadCurve.Flatten"/>).</summary>
         public static List<float2> Flatten(RoadPath path)
         {
-            var points = new List<float2>(path.knots.Count);
-            foreach (var knot in path.knots)
-            {
-                float2 point = knot.position.xz;
-                if (points.Count == 0 || math.distancesq(points[^1], point) > 1e-8f)
-                {
-                    points.Add(point);
-                }
-            }
-
-            return points;
+            return RoadCurve.Flatten(path.knots);
         }
 
         private static void AddIfLongEnough(List<Run> runs, Run run)

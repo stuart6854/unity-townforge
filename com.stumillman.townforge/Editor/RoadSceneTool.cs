@@ -13,6 +13,8 @@ namespace StuMillman.TownForge.Editor
     /// <item>Shift+click: extend the selected road from its nearer end.</item>
     /// <item>Ctrl+click on the selected road: add a point there; Ctrl+click a point: delete it.</item>
     /// <item>Delete: delete the selected road.</item>
+    /// <item>Click a point to choose its shape in the inspector: Corner, Auto (smooth) or Bezier (drag its handles).</item>
+    /// <item>Bends too tight for the road's width and pavement are drawn red.</item>
     /// </list>
     /// </summary>
     internal sealed class RoadSceneTool
@@ -23,9 +25,14 @@ namespace StuMillman.TownForge.Editor
         private bool _drawing;
         private int _selectedId = -1;
         private RoadClass _newClass = RoadClass.Main;
+        private bool _newSmooth = true;
+        private int _selectedKnot = -1;
         private float2? _hover;
 
         public bool Enabled => _enabled;
+
+        /// <summary>Repaints the inspector this tool is drawn in (set by the builder's editor).</summary>
+        public System.Action RepaintInspector;
 
         public void DrawInspector(TownGenerationState state)
         {
@@ -63,6 +70,19 @@ namespace StuMillman.TownForge.Editor
                 }
             }
 
+            _newSmooth = EditorGUILayout.Toggle(new GUIContent("Draw Smooth", "New roads curve smoothly through their points (Auto). Off: straight between points (Corner)."), _newSmooth);
+
+            int tight = 0;
+            foreach (var path in layout.handDrawn)
+            {
+                tight += IsTooTight(state, path) ? 1 : 0;
+            }
+
+            if (tight > 0)
+            {
+                EditorGUILayout.HelpBox($"{tight} road(s) bend tighter than their width and pavement allow (drawn red): their kerbs fold there. Ease the bends or narrow the roads.", MessageType.Warning);
+            }
+
             EditorGUILayout.HelpBox(
                 "Click a road to select it and drag its points. Shift+click extends the selected road; Ctrl+click on it adds a point, Ctrl+click a point deletes it; Delete removes the road. " +
                 "Ends close to another road join it. Generate Roads to see the result.",
@@ -75,6 +95,7 @@ namespace StuMillman.TownForge.Editor
                 if (GUILayout.Toggle(selected, label, EditorStyles.miniButton) != selected)
                 {
                     _selectedId = selected ? -1 : path.id;
+                    _selectedKnot = -1;
                     _drawing = false;
                     SceneView.RepaintAll();
                 }
@@ -102,6 +123,40 @@ namespace StuMillman.TownForge.Editor
                     RoadEditing.SetWidth(state, current, width);
                 }
 
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    if (GUILayout.Button(new GUIContent("Smooth All Points", "Make every point Auto: the road curves smoothly through them.")))
+                    {
+                        RoadEditing.SetAllKnotModes(state, current, KnotMode.Auto);
+                    }
+
+                    if (GUILayout.Button(new GUIContent("Straighten All Points", "Make every point a Corner: straight between points.")))
+                    {
+                        RoadEditing.SetAllKnotModes(state, current, KnotMode.Corner);
+                    }
+                }
+
+                if (_selectedKnot >= 0 && _selectedKnot < current.knots.Count)
+                {
+                    EditorGUI.BeginChangeCheck();
+                    var mode = (KnotMode)EditorGUILayout.EnumPopup(new GUIContent($"Point {_selectedKnot + 1} Shape", "Corner: straight segments meet here. Auto: smooth, handles worked out for you. Bezier: smooth, drag the handles in the Scene view."), current.knots[_selectedKnot].mode);
+                    if (EditorGUI.EndChangeCheck())
+                    {
+                        RoadEditing.SetKnotMode(state, current, _selectedKnot, mode);
+                        SceneView.RepaintAll();
+                    }
+                }
+                else
+                {
+                    EditorGUILayout.LabelField("Click a point in the Scene view to change its shape.", EditorStyles.miniLabel);
+                }
+
+                if (IsTooTight(state, current))
+                {
+                    float radius = RoadCurve.MinRadius(current.knots, out _, out _);
+                    EditorGUILayout.HelpBox($"Tightest bend: {radius:0.0} m radius. This road needs at least {Tightest(state, current):0.0} m.", MessageType.Warning);
+                }
+
                 if (GUILayout.Button("Delete Road"))
                 {
                     RoadEditing.DeleteRoad(state, current);
@@ -127,6 +182,17 @@ namespace StuMillman.TownForge.Editor
             if (_drawing)
             {
                 HandleUtility.AddDefaultControl(GUIUtility.GetControlID(FocusType.Passive));
+            }
+
+            // A plain click on a point of the selected road picks it (its handle still drags it).
+            if (e.type == EventType.MouseDown && e.button == 0 && !e.shift && !EditorGUI.actionKey && selected != null && !_drawing)
+            {
+                int knot = KnotUnderMouse(selected, e.mousePosition);
+                if (knot >= 0 && knot != _selectedKnot)
+                {
+                    _selectedKnot = knot;
+                    Repaint();
+                }
             }
 
             foreach (var path in layout.handDrawn)
@@ -179,7 +245,7 @@ namespace StuMillman.TownForge.Editor
                 var drawing = state.roadLayout.Find(_selectedId);
                 if (drawing == null)
                 {
-                    drawing = RoadEditing.AddRoad(state, _newClass, point);
+                    drawing = RoadEditing.AddRoad(state, _newClass, point, _newSmooth ? KnotMode.Auto : KnotMode.Corner);
                     _selectedId = drawing?.id ?? -1;
                 }
                 else
@@ -197,6 +263,7 @@ namespace StuMillman.TownForge.Editor
                 if (knot >= 0)
                 {
                     RoadEditing.DeleteKnot(state, selected, knot);
+                    _selectedKnot = -1;
                 }
                 else if (NearestSegment(selected, point, out int segment, out float2 onRoad) <= RoadWidth(state, selected))
                 {
@@ -231,6 +298,11 @@ namespace StuMillman.TownForge.Editor
 
             if (hit != null)
             {
+                if (hit.id != _selectedId)
+                {
+                    _selectedKnot = -1;
+                }
+
                 _selectedId = hit.id;
                 e.Use();
                 SceneView.RepaintAll();
@@ -270,31 +342,117 @@ namespace StuMillman.TownForge.Editor
                 return;
             }
 
-            var points = new Vector3[path.knots.Count];
-            for (int i = 0; i < points.Length; i++)
+            // The curve, segment by segment; segments bending too tightly in red.
+            float tightest = Tightest(state, path);
+            var line = new List<Vector3>();
+            for (int i = 0; i + 1 < path.knots.Count; i++)
             {
-                points[i] = Lift(path.knots[i].position.xz);
+                line.Clear();
+                var flat = new List<float2> { path.knots[i].position.xz };
+                RoadCurve.FlattenSegment(path.knots, i, flat);
+                foreach (var point in flat)
+                {
+                    line.Add(Lift(point));
+                }
+
+                bool tight = !RoadCurve.IsStraight(path.knots, i) && SegmentRadius(path, i) < tightest;
+                Handles.color = tight ? Color.red : selected ? Color.white : ClassColor(path.roadClass);
+                Handles.DrawAAPolyLine(selected || tight ? 6f : 4f, line.ToArray());
             }
 
-            Handles.color = selected ? Color.white : ClassColor(path.roadClass);
-            Handles.DrawAAPolyLine(selected ? 6f : 4f, points);
-
-            for (int i = 0; i < points.Length; i++)
+            for (int i = 0; i < path.knots.Count; i++)
             {
-                float size = HandleUtility.GetHandleSize(points[i]) * (selected ? 0.09f : 0.05f);
+                var knot = path.knots[i];
+                Vector3 position = Lift(knot.position.xz);
+                float size = HandleUtility.GetHandleSize(position) * (selected ? 0.09f : 0.05f);
                 if (!selected)
                 {
-                    Handles.DotHandleCap(0, points[i], Quaternion.identity, size, EventType.Repaint);
+                    Handles.DotHandleCap(0, position, Quaternion.identity, size, EventType.Repaint);
                     continue;
                 }
 
+                // Corners are square handles, smooth points round; the picked point is yellow.
+                Handles.color = i == _selectedKnot ? Color.yellow : Color.white;
+                Handles.CapFunction cap = knot.mode == KnotMode.Corner ? Handles.RectangleHandleCap : Handles.DotHandleCap;
                 EditorGUI.BeginChangeCheck();
-                Vector3 moved = Handles.Slider2D(points[i], Vector3.up, Vector3.right, Vector3.forward, size, Handles.DotHandleCap, Vector2.zero);
+                Vector3 moved = Handles.Slider2D(position, Vector3.up, Vector3.right, Vector3.forward, size, cap, Vector2.zero);
                 if (EditorGUI.EndChangeCheck())
                 {
                     RoadEditing.MoveKnot(state, path, i, new float2(moved.x, moved.z));
                 }
+
+                if (knot.mode == KnotMode.Bezier)
+                {
+                    DrawTangentHandles(state, path, i, position, size);
+                }
             }
+        }
+
+        private static void DrawTangentHandles(TownGenerationState state, RoadPath path, int index, Vector3 position, float size)
+        {
+            var knot = path.knots[index];
+            Handles.color = new Color(0.4f, 0.8f, 1f);
+            if (index + 1 < path.knots.Count)
+            {
+                Vector3 handle = Lift(knot.position.xz + knot.tangentOut.xz);
+                Handles.DrawLine(position, handle);
+                EditorGUI.BeginChangeCheck();
+                Vector3 moved = Handles.Slider2D(handle, Vector3.up, Vector3.right, Vector3.forward, size * 0.7f, Handles.CircleHandleCap, Vector2.zero);
+                if (EditorGUI.EndChangeCheck())
+                {
+                    RoadEditing.SetTangentOut(state, path, index, new float2(moved.x, moved.z) - knot.position.xz);
+                }
+            }
+
+            if (index > 0)
+            {
+                Vector3 handle = Lift(knot.position.xz + knot.tangentIn.xz);
+                Handles.DrawLine(position, handle);
+                EditorGUI.BeginChangeCheck();
+                Vector3 moved = Handles.Slider2D(handle, Vector3.up, Vector3.right, Vector3.forward, size * 0.7f, Handles.CircleHandleCap, Vector2.zero);
+                if (EditorGUI.EndChangeCheck())
+                {
+                    RoadEditing.SetTangentIn(state, path, index, new float2(moved.x, moved.z) - knot.position.xz);
+                }
+            }
+        }
+
+        private static float SegmentRadius(RoadPath path, int segment)
+        {
+            // Measured on the whole road (Auto tangents depend on the neighbours), this segment only.
+            float radius = float.MaxValue;
+            RoadCurve.Segment(path.knots, segment, out float2 p0, out float2 p1, out float2 p2, out float2 p3);
+            const int samples = 24;
+            for (int k = 0; k <= samples; k++)
+            {
+                float t = (float)k / samples;
+                float2 d1 = RoadCurve.Derivative(p0, p1, p2, p3, t);
+                float2 d2 = RoadCurve.SecondDerivative(p0, p1, p2, p3, t);
+                float speed = math.length(d1);
+                float curvature = speed > 1e-4f ? math.abs(d1.x * d2.y - d1.y * d2.x) / (speed * speed * speed) : 0f;
+                if (curvature > 1e-6f)
+                {
+                    radius = math.min(radius, 1f / curvature);
+                }
+            }
+
+            return radius;
+        }
+
+        private static float Tightest(TownGenerationState state, RoadPath path)
+        {
+            return RoadCurve.TightestRadius(path.Width(state.roadSettings), path.Pavement(state.roadSettings));
+        }
+
+        private static bool IsTooTight(TownGenerationState state, RoadPath path)
+        {
+            return RoadCurve.MinRadius(path.knots, out _, out _) < Tightest(state, path);
+        }
+
+        private void Repaint()
+        {
+            SceneView.RepaintAll();
+            RepaintInspector?.Invoke();
         }
 
         private void DrawPreview(TownGenerationState state, RoadPath selected, float2? ground, Event e)
@@ -331,25 +489,32 @@ namespace StuMillman.TownForge.Editor
             return -1;
         }
 
-        /// <summary>Distance from a point to the road's polyline, with the nearest segment and point.</summary>
+        /// <summary>Distance from a point to the road's curve, with the nearest segment (knot to knot) and point.</summary>
         private static float NearestSegment(RoadPath path, float2 point, out int segment, out float2 nearest)
         {
             float best = float.MaxValue;
             segment = -1;
             nearest = point;
+            var flat = new List<float2>();
             for (int i = 0; i + 1 < path.knots.Count; i++)
             {
-                float2 a = path.knots[i].position.xz;
-                float2 ab = path.knots[i + 1].position.xz - a;
-                float lengthSq = math.lengthsq(ab);
-                float t = lengthSq > 1e-8f ? math.saturate(math.dot(point - a, ab) / lengthSq) : 0f;
-                float2 candidate = a + ab * t;
-                float distance = math.distance(point, candidate);
-                if (distance < best)
+                flat.Clear();
+                flat.Add(path.knots[i].position.xz);
+                RoadCurve.FlattenSegment(path.knots, i, flat);
+                for (int k = 0; k + 1 < flat.Count; k++)
                 {
-                    best = distance;
-                    segment = i;
-                    nearest = candidate;
+                    float2 a = flat[k];
+                    float2 ab = flat[k + 1] - a;
+                    float lengthSq = math.lengthsq(ab);
+                    float t = lengthSq > 1e-8f ? math.saturate(math.dot(point - a, ab) / lengthSq) : 0f;
+                    float2 candidate = a + ab * t;
+                    float distance = math.distance(point, candidate);
+                    if (distance < best)
+                    {
+                        best = distance;
+                        segment = i;
+                        nearest = candidate;
+                    }
                 }
             }
 

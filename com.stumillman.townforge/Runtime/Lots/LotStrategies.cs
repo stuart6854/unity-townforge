@@ -44,6 +44,9 @@ namespace StuMillman.TownForge
         [Tooltip("Extra width added to each lot beyond its building (an alley). 0 = wall to wall.")]
         [Min(0f)] public float gap;
 
+        [Tooltip("On the inside of a curved road, lots are wider at the front than the back, leaving wedge-shaped gaps between the buildings. Where a gap would be wider than this, the row breaks for an alley's width instead. 0 = never break.")]
+        [Min(0f)] public float maxWedgeGap = 0.5f;
+
         private const float FitMargin = 0.05f;
 
         public void Split(LotSplitContext context)
@@ -57,7 +60,7 @@ namespace StuMillman.TownForge
             }
 
             // Corner lots are cut to a building's width too, so the row stays wall to wall.
-            FrontageLotSplitter.Split(context, reserveCorners, pick, pick);
+            FrontageLotSplitter.Split(context, reserveCorners, pick, pick, maxWedgeGap, context.State.roadSettings.alleyWidth);
         }
 
         /// <summary>Picks building widths from the profile's footprints. Null if the profile has none.</summary>

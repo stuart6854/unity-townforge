@@ -19,13 +19,24 @@ namespace StuMillman.TownForge
         /// <summary>Side lines run this many row depths in; the row band then cuts the back.</summary>
         private const float SideReach = 2f;
         private const int DepthRays = 5;
+        /// <summary>On the inside of a bend, rows are at most this share of the bend's radius deep (lots fan in).</summary>
+        private const float InsideBendDepth = 0.5f;
+        /// <summary>A lot on a bend spans at most this many times its picked width along the kerb.</summary>
+        private const float MaxStretch = 2f;
 
         /// <summary>
         /// Cuts the block's lots. With <paramref name="cornerWidth"/>, a reserved corner lot is only as
         /// wide along its front road as that picker says (building-first), instead of the full depth of
         /// the crossing road's row.
+        /// On a curved frontage a picked width is the lot's usable width: the narrower of its front and
+        /// its width a building's depth in (the minimum lot depth), so a building of that width fits
+        /// on either side of a bend.
+        /// With <paramref name="maxWedgeGap"/> (terraces), where a lot on the inside of a bend is wider
+        /// at the front than at the back by more than that, the row breaks for
+        /// <paramref name="breakWidth"/> after it, so the gaps between buildings go into the breaks.
         /// </summary>
-        public static void Split(LotSplitContext context, bool reserveCorners, LotWidthPicker pickWidth, LotWidthPicker cornerWidth = null)
+        public static void Split(LotSplitContext context, bool reserveCorners, LotWidthPicker pickWidth, LotWidthPicker cornerWidth = null,
+            float maxWedgeGap = 0f, float breakWidth = 0f)
         {
             var block = context.Block;
             if (block.frontages.Count == 0)
@@ -79,9 +90,16 @@ namespace StuMillman.TownForge
                     while (end - position > 0.01f && pickWidth(ref rng, end - position, row.Depth, out float width))
                     {
                         width = math.clamp(width, 0.01f, end - position);
-                        var cell = row.Cell(position, position + width);
-                        float2 along = math.normalizesafe(row.Kerb.PointAt(position + width) - row.Kerb.PointAt(position), row.Kerb.DirectionAt(position));
-                        position += width;
+                        float next = row.Kerb.IsStraight ? position + width : row.Advance(position, width, end);
+                        var cell = row.Cell(position, next);
+                        float2 along = math.normalizesafe(row.Kerb.PointAt(next) - row.Kerb.PointAt(position), row.Kerb.DirectionAt(position));
+                        float wedge = row.Kerb.IsStraight ? 0f : row.ChordAt(position, next, row.Pavement) - row.ChordAt(position, next, row.Reference);
+                        float start = position;
+                        position = next;
+                        if (maxWedgeGap > 0f && wedge > maxWedgeGap)
+                        {
+                            position = math.min(end, position + breakWidth);
+                        }
 
                         int id = context.AllocateId();
                         if (id < 0)
@@ -96,7 +114,7 @@ namespace StuMillman.TownForge
                         }
 
                         region = ClipperUtil.Difference(region, new PathsD { ClipperUtil.ToPath(piece.outer) });
-                        context.AddLot(id, piece.outer, along, width, row.Depth, false);
+                        context.AddLot(id, piece.outer, along, row.Kerb.IsStraight ? width : next - start, row.Depth, false);
                     }
                 }
             }
@@ -152,7 +170,36 @@ namespace StuMillman.TownForge
             }
 
             float depth = reach >= 2f * limits.minDepth ? reach * 0.5f : reach;
-            return math.min(depth, limits.maxDepth);
+            depth = math.min(depth, limits.maxDepth);
+            if (!kerb.IsStraight)
+            {
+                // On the inside of a bend the side lines converge: keep rows shallow enough to stay usable.
+                float radius = InsideRadius(kerb, math.max(2f, limits.minFrontage * 0.5f));
+                depth = math.min(depth, math.max(limits.minDepth, radius * InsideBendDepth));
+            }
+
+            return depth;
+        }
+
+        /// <summary>
+        /// The tightest radius of the kerb where it turns towards the block (the block on the inside of
+        /// the bend), from the turn of its smoothed direction over a window. float.MaxValue if none.
+        /// </summary>
+        private static float InsideRadius(PolylineMeasure kerb, float window)
+        {
+            float tightest = float.MaxValue;
+            for (float station = window; station <= kerb.Length - window; station += window)
+            {
+                float2 before = math.normalizesafe(kerb.PointAt(station) - kerb.PointAt(station - window));
+                float2 after = math.normalizesafe(kerb.PointAt(station + window) - kerb.PointAt(station));
+                float turn = math.atan2(Polygon2D.Cross(before, after), math.dot(before, after));
+                if (turn > 1e-3f)
+                {
+                    tightest = math.min(tightest, window / turn);
+                }
+            }
+
+            return tightest;
         }
 
         /// <summary>
@@ -412,13 +459,52 @@ namespace StuMillman.TownForge
                 Pavement = math.max(0f, context.Block.PavementAt(frontage.startIndex));
                 Depth = RowDepth(context, Kerb);
                 Window = context.Limits.minFrontage * 0.5f;
+                Reference = math.min(Depth, Pavement + context.Limits.minDepth);
             }
 
             public BlockFrontage Frontage { get; }
             public PolylineMeasure Kerb { get; }
             public float Pavement { get; }
             public float Depth { get; }
+            /// <summary>Depth from the kerb at which a curved lot's usable width is measured: about a building's depth in.</summary>
+            public float Reference { get; }
             private float Window { get; }
+
+            /// <summary>Straight distance between the side lines from two stations, <paramref name="depth"/> in from the kerb.</summary>
+            public float ChordAt(float from, float to, float depth)
+            {
+                float2 a = Kerb.PointAt(from) + Kerb.SmoothNormalAt(from, Window) * depth;
+                float2 b = Kerb.PointAt(to) + Kerb.SmoothNormalAt(to, Window) * depth;
+                return math.distance(a, b);
+            }
+
+            /// <summary>
+            /// The station a lot starting at <paramref name="from"/> must reach so it is
+            /// <paramref name="width"/> wide both at its front (behind the pavement) and a building's
+            /// depth in, whichever is narrower: further along on the inside of a bend, less on the
+            /// outside. At most <see cref="MaxStretch"/> times the width along the kerb.
+            /// </summary>
+            public float Advance(float from, float width, float limit)
+            {
+                limit = math.min(limit, from + width * MaxStretch);
+                float to = math.min(limit, from + width);
+                for (int i = 0; i < 6; i++)
+                {
+                    float usable = math.min(ChordAt(from, to, Pavement), ChordAt(from, to, Reference));
+                    if (usable < 1e-3f || math.abs(usable - width) < 0.005f)
+                    {
+                        break;
+                    }
+
+                    to = math.min(limit, from + (to - from) * width / usable);
+                    if (to >= limit)
+                    {
+                        break;
+                    }
+                }
+
+                return to;
+            }
 
             /// <summary>
             /// The lot cell between two stations, before clipping to the block. On a straight

@@ -42,6 +42,7 @@ namespace StuMillman.TownForge.Editor
             EditorGUILayout.Space();
             DrawSettings(state, generator);
             EditorGUILayout.Space();
+            _roads.RepaintInspector ??= Repaint;
             _roads.DrawInspector(state);
             EditorGUILayout.Space();
             DrawStages(generator);

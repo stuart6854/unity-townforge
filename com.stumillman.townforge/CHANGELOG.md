@@ -1,6 +1,13 @@
 # Changelog
 
 ## [0.1.0] - Unreleased
+### Added (v2 roads, step 5: curves)
+- Roads are cubic Bézier curves through their points (`RoadCurve`). Each point is a Corner (straight segments meet), Auto (smooth, handles worked out from its neighbours) or Bezier (smooth, with handles you drag). Curves are flattened with a fixed number of pieces per segment (Wang's bound, 2 cm chord error, `RoadTolerance`) and every point is rounded to 1 mm, so generation is identical on every machine.
+- Scene tool: **Draw Smooth** (new roads are Auto), **Smooth All Points** / **Straighten All Points**, click a point to set its shape, tangent handles on Bezier points, square handles for corners. Roads are drawn as their curves.
+- Bends tighter than half the road plus its pavement are drawn red in the Scene view, warned about in the inspector, and logged when the roads generate.
+- Lots on curves: a picked width is the lot's usable width (the narrower of its front and its width a building's depth in), so buildings fit on both sides of a bend; rows on the inside of a bend are at most half the bend's radius deep.
+- Terraced lots: **Max Wedge Gap** (default 0.5 m). On the inside of a bend, where a lot would be wider at the front than at the back by more than this, the row breaks for an alley's width after it.
+
 ### Added (v2 roads, junction limit)
 - Road settings: **Max Junction Arms** (default 4). Where a hand-drawn road passes through or near a grid junction, junctions closer together than the widest road plus twice the corner radius merge into one, at the junction on the hand-drawn road; a junction still over the limit drops grid roads (never hand-drawn ones), sharpest angle first, each back to its next junction.
 - Grid roads that give way to a hand-drawn road are cut back to their last junction instead of ending in a dead-end stub beside it.
