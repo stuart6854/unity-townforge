@@ -1,6 +1,11 @@
 # Changelog
 
 ## [0.1.0] - Unreleased
+### Added (catalog helper)
+- Click the door in a Front Yaw preview to set Door Offset from the mesh under the click (`DoorFinder` ray-casts the prefab's meshes). A click on a closed door slides down to its bottom. When the way out from the door has a drop bigger than a step, it offers a Height Offset that brings the door to the ground (Set Height or Keep).
+- Prefabs with a child named like a door ("Door", "Entrance") are set up automatically when added to a catalog (Front Yaw from the side the door is on, Door Offset, Height Offset); **Find Doors** on the catalog and **Find Door From Child** on each preview redo it.
+- The Front Yaw preview is larger (128 px).
+
 ### Added (polish)
 - EditMode tests (`Tests/Editor`): determinism (regenerate, replay, re-roll), lot, building, path and fence geometry, and stale marking. They build their own greybox town in memory.
 - Editing a district profile, premade catalog or dressing kit marks the affected stages stale in every state that uses it (`StaleMarker`); the builder's "changes don't mark stages stale" note is gone.

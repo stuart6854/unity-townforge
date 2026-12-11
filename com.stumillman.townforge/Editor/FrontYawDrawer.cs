@@ -12,7 +12,7 @@ namespace StuMillman.TownForge.Editor
     [CustomPropertyDrawer(typeof(FrontYawAttribute))]
     public class FrontYawDrawer : PropertyDrawer
     {
-        private const float PreviewSize = 96f;
+        private const float PreviewSize = 128f;
         private const float FieldWidth = 50f;
 
         private const int SideCount = 4;
@@ -26,7 +26,13 @@ namespace StuMillman.TownForge.Editor
         public override float GetPropertyHeight(SerializedProperty property, GUIContent label)
         {
             float line = EditorGUIUtility.singleLineHeight;
-            return GetPrefab(property) != null ? line + EditorGUIUtility.standardVerticalSpacing + PreviewSize : line;
+            if (GetPrefab(property) == null)
+            {
+                return line;
+            }
+
+            float height = line + EditorGUIUtility.standardVerticalSpacing + PreviewSize;
+            return FrontPreviewCache.instance.GetPendingHeight(property) != null ? height + EditorGUIUtility.standardVerticalSpacing + line : height;
         }
 
         public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
@@ -74,6 +80,8 @@ namespace StuMillman.TownForge.Editor
                     if (TryGetDoor(property, out var door))
                     {
                         DrawDoorMarker(preview, rendered.viewProjection, door);
+                        EditorGUIUtility.AddCursorRect(preview, MouseCursor.ArrowPlus);
+                        HandleDoorClick(property, prefab, preview, rendered.viewProjection);
                     }
                 }
                 else
@@ -82,15 +90,126 @@ namespace StuMillman.TownForge.Editor
                 }
 
                 var caption = new Rect(preview.xMax + 6f, y, content.xMax - preview.xMax - 6f, PreviewSize);
-                string text = ((FrontYawAttribute)attribute).DoorField != null
-                    ? "Seen from the street.\nThe door should face you; the red marker shows Door Offset."
+                bool hasDoor = ((FrontYawAttribute)attribute).DoorField != null;
+                string text = hasDoor
+                    ? "Seen from the street. The door should face you.\nClick the door to set Door Offset (red marker). For an open doorway, click its bottom."
                     : "Seen from the street.\nThe door should face you.";
+                float buttonHeight = EditorGUIUtility.singleLineHeight;
+                var doorChild = hasDoor ? DoorFinder.FindDoorChild(prefab) : null;
+                if (doorChild != null)
+                {
+                    caption.height -= buttonHeight + 2f;
+                    var find = new Rect(caption.x, caption.yMax + 2f, Mathf.Min(caption.width, 150f), buttonHeight);
+                    if (GUI.Button(find, new GUIContent("Find Door From Child", $"Use the child '{doorChild.name}': sets Front Yaw, Door Offset and Height Offset.")))
+                    {
+                        ApplyFromChild(property, prefab);
+                    }
+                }
+
                 EditorGUI.LabelField(caption, text, EditorStyles.wordWrappedMiniLabel);
+
+                var pending = FrontPreviewCache.instance.GetPendingHeight(property);
+                if (pending != null)
+                {
+                    var row = new Rect(content.x, preview.yMax + EditorGUIUtility.standardVerticalSpacing, content.width, buttonHeight);
+                    DrawPendingHeight(row, property, pending.Value);
+                }
             }
 
             EditorGUI.indentLevel = indent;
             EditorGUI.EndProperty();
         }
+
+        /// <summary>A click on the preview sets Door Offset from the mesh under it, and may offer a Height Offset.</summary>
+        private static void HandleDoorClick(SerializedProperty property, GameObject prefab, Rect preview, Matrix4x4 viewProjection)
+        {
+            var current = Event.current;
+            if (current.type != EventType.MouseDown || current.button != 0 || !preview.Contains(current.mousePosition))
+            {
+                return;
+            }
+
+            current.Use();
+            var ndc = new Vector2((current.mousePosition.x - preview.x) / preview.width * 2f - 1f, 1f - (current.mousePosition.y - preview.y) / preview.height * 2f);
+            var inverse = viewProjection.inverse;
+            Vector4 near = inverse * new Vector4(ndc.x, ndc.y, -1f, 1f);
+            Vector4 far = inverse * new Vector4(ndc.x, ndc.y, 1f, 1f);
+            Vector3 from = (Vector3)near / near.w;
+            Vector3 to = (Vector3)far / far.w;
+            if (!DoorFinder.TrySuggestFromClick(prefab, property.floatValue, new Ray(from, to - from), out var suggestion))
+            {
+                return;
+            }
+
+            Apply(property, suggestion, applyHeight: false);
+        }
+
+        private void ApplyFromChild(SerializedProperty property, GameObject prefab)
+        {
+            var door = DoorFinder.FindDoorChild(prefab);
+            property.floatValue = DoorFinder.GuessFrontYaw(prefab, door);
+            if (DoorFinder.TrySuggestFromChild(prefab, property.floatValue, out var suggestion))
+            {
+                Apply(property, suggestion, applyHeight: true);
+            }
+        }
+
+        /// <summary>Writes Door Offset; Height Offset too, or offers it as a button when it would change.</summary>
+        private static void Apply(SerializedProperty property, DoorFinder.Suggestion suggestion, bool applyHeight)
+        {
+            var offset = FindSibling(property, "doorOffset");
+            if (offset != null)
+            {
+                offset.FindPropertyRelative("x").floatValue = Round(suggestion.doorOffset.x);
+                offset.FindPropertyRelative("y").floatValue = Round(suggestion.doorOffset.y);
+            }
+
+            var height = FindSibling(property, "heightOffset");
+            FrontPreviewCache.instance.SetPendingHeight(property, null);
+            if (height != null)
+            {
+                float value = Round(suggestion.heightOffset);
+                if (applyHeight)
+                {
+                    height.floatValue = value;
+                }
+                else if (Mathf.Abs(height.floatValue - value) > 0.01f)
+                {
+                    FrontPreviewCache.instance.SetPendingHeight(property, value);
+                }
+            }
+
+            property.serializedObject.ApplyModifiedProperties();
+            GUI.changed = true; // so the owning editor sees the change (and marks stages stale)
+        }
+
+        private static void DrawPendingHeight(Rect row, SerializedProperty property, float value)
+        {
+            var height = FindSibling(property, "heightOffset");
+            if (height == null)
+            {
+                return;
+            }
+
+            string reason = value < 0f ? $"The door is {-value:0.00} m up with no step down." : "The door has steps down to the ground.";
+            var label = new Rect(row.x, row.y, row.width - 140f, row.height);
+            var apply = new Rect(label.xMax + 4f, row.y, 80f, row.height);
+            var dismiss = new Rect(apply.xMax + 4f, row.y, 52f, row.height);
+            EditorGUI.LabelField(label, new GUIContent($"{reason} Height Offset {value:0.00}?", $"Currently {height.floatValue:0.00}."), EditorStyles.miniLabel);
+            if (GUI.Button(apply, "Set Height", EditorStyles.miniButton))
+            {
+                height.floatValue = value;
+                FrontPreviewCache.instance.SetPendingHeight(property, null);
+                GUI.changed = true;
+            }
+
+            if (GUI.Button(dismiss, "Keep", EditorStyles.miniButton))
+            {
+                FrontPreviewCache.instance.SetPendingHeight(property, null);
+            }
+        }
+
+        private static float Round(float value) => Mathf.Round(value * 100f) / 100f;
 
         private GameObject GetPrefab(SerializedProperty property)
         {
@@ -159,6 +278,26 @@ namespace StuMillman.TownForge.Editor
     {
         private const int Size = 192;
         private readonly Dictionary<(GameObject, int), (Texture2D texture, Matrix4x4 viewProjection)> _textures = new();
+        private readonly Dictionary<(Object, string), float> _pendingHeights = new();
+
+        /// <summary>A Height Offset suggested by the last door click on this field, waiting for the designer.</summary>
+        public float? GetPendingHeight(SerializedProperty property)
+        {
+            return _pendingHeights.TryGetValue((property.serializedObject.targetObject, property.propertyPath), out float value) ? value : null;
+        }
+
+        public void SetPendingHeight(SerializedProperty property, float? value)
+        {
+            var key = (property.serializedObject.targetObject, property.propertyPath);
+            if (value == null)
+            {
+                _pendingHeights.Remove(key);
+            }
+            else
+            {
+                _pendingHeights[key] = value.Value;
+            }
+        }
 
         /// <summary>The thumbnail and the camera's view-projection matrix (to mark points on it).</summary>
         public (Texture2D texture, Matrix4x4 viewProjection) Get(GameObject prefab, float yaw)

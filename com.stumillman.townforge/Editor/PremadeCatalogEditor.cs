@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using Unity.Mathematics;
 using UnityEditor;
 using UnityEngine;
 
@@ -13,7 +14,7 @@ namespace StuMillman.TownForge.Editor
         {
             var catalog = (PremadeCatalog)target;
             EditorGUILayout.HelpBox(
-                "Set each entry's Front Yaw to the side its door is on; the preview shows it from the street. Footprints are measured from the meshes; turn off Auto Measure to set one by hand.",
+                "Set each entry's Front Yaw to the side its door is on; the preview shows it from the street. Then click the door in the preview to set Door Offset (it offers a Height Offset when the door has no step down). Prefabs with a child named like a door are set up when added, or with Find Doors. Footprints are measured from the meshes; turn off Auto Measure to set one by hand.",
                 MessageType.None);
 
             using (new EditorGUILayout.HorizontalScope())
@@ -25,6 +26,25 @@ namespace StuMillman.TownForge.Editor
                     {
                         Undo.RecordObject(catalog, "Add prefabs to catalog");
                         AddPrefabs(catalog, prefabs);
+                        EditorUtility.SetDirty(catalog);
+                        StaleMarker.MarkDependents(catalog, StaleMarker.Change.Buildings);
+                    }
+                }
+
+                int withDoors = catalog.entries.FindAll(e => e != null && DoorFinder.FindDoorChild(e.prefab) != null).Count;
+                using (new EditorGUI.DisabledScope(withDoors == 0))
+                {
+                    if (GUILayout.Button(new GUIContent($"Find Doors ({withDoors})", "For entries whose prefab has a child named like a door (\"Door\", \"Entrance\"): set Front Yaw, Door Offset and Height Offset from it.")))
+                    {
+                        Undo.RecordObject(catalog, "Find doors");
+                        foreach (var entry in catalog.entries)
+                        {
+                            if (entry != null)
+                            {
+                                ApplyDoorFromChild(entry);
+                            }
+                        }
+
                         EditorUtility.SetDirty(catalog);
                         StaleMarker.MarkDependents(catalog, StaleMarker.Change.Buildings);
                     }
@@ -79,8 +99,33 @@ namespace StuMillman.TownForge.Editor
 
                 var entry = new PremadeEntry { prefab = prefab };
                 entry.Measure(true);
+                ApplyDoorFromChild(entry);
                 catalog.entries.Add(entry);
             }
+        }
+
+        /// <summary>
+        /// Sets an entry's Front Yaw, Door Offset and Height Offset from a child named like a door,
+        /// re-measuring for the new turn. False if the prefab has no such child.
+        /// </summary>
+        public static bool ApplyDoorFromChild(PremadeEntry entry)
+        {
+            var door = DoorFinder.FindDoorChild(entry.prefab);
+            if (door == null)
+            {
+                return false;
+            }
+
+            entry.frontYaw = DoorFinder.GuessFrontYaw(entry.prefab, door);
+            entry.Measure(true);
+            if (!DoorFinder.TrySuggestFromChild(entry.prefab, entry.frontYaw, out var suggestion))
+            {
+                return false;
+            }
+
+            entry.doorOffset = math.round(suggestion.doorOffset * 100f) / 100f;
+            entry.heightOffset = math.round(suggestion.heightOffset * 100f) / 100f;
+            return true;
         }
 
         private static List<GameObject> GetSelectedPrefabs()
