@@ -40,7 +40,7 @@ namespace StuMillman.TownForge
         /// <summary>Most lots one block can have (lot IDs are block ID × this + index).</summary>
         public const int MaxLotsPerBlock = 1024;
 
-        /// <summary>Tag added to lots that touch two roads that cross.</summary>
+        /// <summary>Tag added to lots that face two different roads (or that a strategy cut as a corner).</summary>
         public const string CornerTag = "corner";
 
         private readonly GenerationContext _generation;
@@ -124,6 +124,12 @@ namespace StuMillman.TownForge
                 }
             }
 
+            LotClassifier.Classify(lot, Block);
+            // Corners: the strategy says so, or the lot faces two different roads. Blocks from
+            // before v2 step 3 don't know their roads, so test for a crossing road edge instead.
+            corner |= Block.edgeStreetIds.Count > 0
+                ? LotClassifier.FacesTwoRoads(lot)
+                : EdgeLotSplitter.TouchesCrossingRoad(outline, Outline, Block.roadEdges, along, Block.pavementWidth);
             if (corner)
             {
                 lot.tags.Add(CornerTag);

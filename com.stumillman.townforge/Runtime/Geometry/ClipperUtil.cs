@@ -120,6 +120,28 @@ namespace StuMillman.TownForge
             return result;
         }
 
+        /// <summary>True if the point lies inside the shapes (even-odd over all paths; on a path counts as inside).</summary>
+        public static bool Contains(PathsD paths, float2 point)
+        {
+            var p = new PointD(point.x, point.y);
+            bool inside = false;
+            foreach (var path in paths)
+            {
+                var result = Clipper.PointInPolygon(p, path, Precision);
+                if (result == PointInPolygonResult.IsOn)
+                {
+                    return true;
+                }
+
+                if (result == PointInPolygonResult.IsInside)
+                {
+                    inside = !inside;
+                }
+            }
+
+            return inside;
+        }
+
         /// <summary>Union of possibly overlapping paths (non-zero rule).</summary>
         public static PathsD Union(PathsD paths)
         {

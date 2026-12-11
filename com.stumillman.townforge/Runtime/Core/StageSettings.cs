@@ -38,6 +38,9 @@ namespace StuMillman.TownForge
         [Tooltip("Pavement along each side of a road, inside the block. 0 = no pavement.")]
         [Min(0f)] public float pavementWidth = 2.5f;
 
+        [Tooltip("Radius of the kerb round block corners at junctions. 0 = square corners. Roads closer together than twice this are joined into one road surface.")]
+        [Min(0f)] public float cornerRadius;
+
         [Tooltip("Rotation of the road grid around Y.")]
         public float yawDegrees;
 

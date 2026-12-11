@@ -18,9 +18,14 @@ namespace StuMillman.TownForge
 
         public void Split(LotSplitContext context)
         {
-            var limits = context.Limits;
-            EdgeLotSplitter.Split(context, reserveCorners, (ref Unity.Mathematics.Random rng, float remaining, float depth, out float width) =>
-                EdgeLotSplitter.PickRandomWidth(ref rng, limits, remaining, out width));
+            FrontageLotSplitter.Split(context, reserveCorners, CreatePicker(context.Limits));
+        }
+
+        /// <summary>Random widths in the frontage range.</summary>
+        internal static LotWidthPicker CreatePicker(LotLimits limits)
+        {
+            return (ref Unity.Mathematics.Random rng, float remaining, float depth, out float width) =>
+                EdgeLotSplitter.PickRandomWidth(ref rng, limits, remaining, out width);
         }
     }
 
@@ -43,6 +48,21 @@ namespace StuMillman.TownForge
 
         public void Split(LotSplitContext context)
         {
+            var pick = CreatePicker(context);
+            if (pick == null)
+            {
+                context.Warn("the terraced lot strategy found no building footprints in the profile; using random widths.");
+                FrontageLotSplitter.Split(context, reserveCorners, FrontageLotStrategy.CreatePicker(context.Limits));
+                return;
+            }
+
+            // Corner lots are cut to a building's width too, so the row stays wall to wall.
+            FrontageLotSplitter.Split(context, reserveCorners, pick, pick);
+        }
+
+        /// <summary>Picks building widths from the profile's footprints. Null if the profile has none.</summary>
+        internal LotWidthPicker CreatePicker(LotSplitContext context)
+        {
             var options = new List<FootprintOption>();
             var profile = context.Profile;
             if (profile != null)
@@ -56,13 +76,9 @@ namespace StuMillman.TownForge
                 }
             }
 
-            var limits = context.Limits;
             if (options.Count == 0)
             {
-                context.Warn("the terraced lot strategy found no building footprints in the profile; using random widths.");
-                EdgeLotSplitter.Split(context, reserveCorners, (ref Unity.Mathematics.Random rng, float remaining, float depth, out float width) =>
-                    EdgeLotSplitter.PickRandomWidth(ref rng, limits, remaining, out width));
-                return;
+                return null;
             }
 
             var settings = profile.buildings ?? new BuildingSettings();
@@ -70,7 +86,7 @@ namespace StuMillman.TownForge
             float setback = math.max(0f, settings.frontSetback);
             var fitting = new List<FootprintOption>();
 
-            LotWidthPicker pick = (ref Unity.Mathematics.Random rng, float remaining, float depth, out float width) =>
+            return (ref Unity.Mathematics.Random rng, float remaining, float depth, out float width) =>
             {
                 fitting.Clear();
                 float total = 0f;
@@ -115,9 +131,6 @@ namespace StuMillman.TownForge
 
                 return true;
             };
-
-            // Corner lots are cut to a building's width too, so the row stays wall to wall.
-            EdgeLotSplitter.Split(context, reserveCorners, pick, pick);
         }
     }
 

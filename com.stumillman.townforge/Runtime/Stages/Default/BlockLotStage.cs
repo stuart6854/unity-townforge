@@ -88,7 +88,9 @@ namespace StuMillman.TownForge
                     case LotOverrideKind.ReplaceOutline:
                         if (edit.outline.Count >= 3)
                         {
-                            state.lots[index].outline = new List<float3>(edit.outline);
+                            var lot = state.lots[index];
+                            lot.outline = new List<float3>(edit.outline);
+                            LotClassifier.Classify(lot, state.blocks.Find(block => block.id == lot.blockId));
                         }
                         break;
                 }

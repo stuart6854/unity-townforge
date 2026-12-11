@@ -4,6 +4,31 @@ using Unity.Mathematics;
 
 namespace StuMillman.TownForge
 {
+    /// <summary>What lies along one edge of a lot.</summary>
+    public enum LotEdgeKind
+    {
+        /// <summary>Faces a street (behind the pavement).</summary>
+        Street,
+        /// <summary>Shared with a neighbour, running back from the street.</summary>
+        Side,
+        /// <summary>Shared with a neighbour, across the back.</summary>
+        Back,
+        /// <summary>On the edge of the town or an ignore area.</summary>
+        Boundary,
+    }
+
+    /// <summary>A run of a lot's outline facing one street.</summary>
+    [Serializable]
+    public class LotStreetSide
+    {
+        /// <summary>The street edge it faces, or -1 (a junction corner, or a block from before v2 step 3).</summary>
+        public int edgeId = -1;
+        /// <summary>The road path of that edge, or -1.</summary>
+        public int pathId = -1;
+        /// <summary>The lot's outline along the street, in outline order.</summary>
+        public List<float3> line = new();
+    }
+
     [Serializable]
     public class Lot
     {
@@ -27,6 +52,12 @@ namespace StuMillman.TownForge
         public int districtIndex = -1;
         /// <summary>The district profile's tags, plus "corner" when the lot also touches a crossing road.</summary>
         public List<string> tags = new();
+        /// <summary>The runs of the outline facing streets; [0] is the one the lot faces. Empty for lots from before v2 step 3.</summary>
+        public List<LotStreetSide> streetSides = new();
+        /// <summary>edgeKinds[i] is what lies along outline[i] → outline[i + 1]. Empty for lots from before v2 step 3.</summary>
+        public List<LotEdgeKind> edgeKinds = new();
+        /// <summary>Straight distance between the ends of the front street side.</summary>
+        public float chordWidth;
 
         /// <summary>Centre of the outline on the XZ plane.</summary>
         public float2 Centroid

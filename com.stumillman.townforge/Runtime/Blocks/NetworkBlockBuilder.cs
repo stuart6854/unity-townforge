@@ -17,6 +17,8 @@ namespace StuMillman.TownForge
         /// <summary>How far an outline edge may be from half a road width off the centreline.</summary>
         private const float MatchTolerance = 0.05f;
         private const float ParallelDot = 0.98f;
+        /// <summary>How far outside an outline edge to test for road surface.</summary>
+        private const float ProbeOffset = 0.05f;
 
         public void Build(GenerationContext context)
         {
@@ -34,7 +36,8 @@ namespace StuMillman.TownForge
                 return;
             }
 
-            var geometry = RoadGeometry.Build(state.streets, TownArea.FromState(state));
+            var area = TownArea.FromState(state);
+            var geometry = RoadGeometry.Build(state.streets, area, state.roadSettings.cornerRadius);
             var shapes = ClipperUtil.DifferenceShapes(areaPaths, geometry.Carriageway);
             var lookup = new EdgeLookup(state.streets, geometry);
             float pavement = math.max(0f, state.roadSettings.pavementWidth);
@@ -47,8 +50,7 @@ namespace StuMillman.TownForge
                     continue;
                 }
 
-                var block = CreateBlock(shape, lookup, context.Heights, out int lowestHalfEdge);
-                block.pavementWidth = pavement;
+                var block = CreateBlock(shape, lookup, geometry.Carriageway, area, pavement, context.Heights, out int lowestHalfEdge);
                 if (!groups.TryGetValue(lowestHalfEdge, out var group))
                 {
                     group = new List<Block>();
@@ -127,7 +129,8 @@ namespace StuMillman.TownForge
             }
         }
 
-        private static Block CreateBlock(PolygonShape shape, EdgeLookup lookup, IHeightProvider heights, out int lowestHalfEdge)
+        private static Block CreateBlock(PolygonShape shape, EdgeLookup lookup, PathsD carriageway, TownArea area, float defaultPavement,
+            IHeightProvider heights, out int lowestHalfEdge)
         {
             var block = new Block { kind = BlockKind.Normal, outline = ToPoints3D(shape.outer, heights) };
             foreach (var hole in shape.holes)
@@ -141,27 +144,88 @@ namespace StuMillman.TownForge
             lowestHalfEdge = -1;
             for (int k = 0; k < count; k++)
             {
-                matches[k] = lookup.Find(outline[k], outline[(k + 1) % count], MatchTolerance, ParallelDot);
-                block.roadEdges.Add(matches[k].edge != null);
-                if (matches[k].edge != null)
+                float2 a = outline[k];
+                float2 b = outline[(k + 1) % count];
+                matches[k] = lookup.Find(a, b, MatchTolerance, ParallelDot);
+                var edge = matches[k].edge;
+                // Rounded junction corners face road surface without running along one road.
+                matches[k].road = edge != null || FacesCarriageway(a, b, carriageway, area);
+                block.roadEdges.Add(matches[k].road);
+                block.edgeStreetIds.Add(edge != null ? edge.id : -1);
+                block.edgePavements.Add(edge != null ? math.max(0f, edge.pavementWidth) : 0f);
+                if (edge != null)
                 {
-                    int halfEdge = RoadIds.HalfEdge(matches[k].edge.id, matches[k].left);
+                    int halfEdge = RoadIds.HalfEdge(edge.id, matches[k].left);
                     lowestHalfEdge = lowestHalfEdge < 0 ? halfEdge : math.min(lowestHalfEdge, halfEdge);
                 }
             }
 
+            // A corner takes the wider pavement of the roads either side of it.
+            float widest = 0f;
+            for (int k = 0; k < count; k++)
+            {
+                if (matches[k].road && matches[k].edge == null)
+                {
+                    var before = Neighbour(matches, k, -1);
+                    var after = Neighbour(matches, k, 1);
+                    float width = math.max(before.edge?.pavementWidth ?? 0f, after.edge?.pavementWidth ?? 0f);
+                    block.edgePavements[k] = before.edge == null && after.edge == null ? defaultPavement : math.max(0f, width);
+                }
+
+                widest = math.max(widest, block.edgePavements[k]);
+            }
+
+            block.pavementWidth = block.roadEdges.Contains(true) ? widest : defaultPavement;
             AddFrontages(block, matches);
             return block;
         }
 
-        /// <summary>Groups consecutive outline edges on the same path and side into frontages.</summary>
+        /// <summary>True when the outside of outline edge AB (counter-clockwise outline) is road surface inside the town.</summary>
+        private static bool FacesCarriageway(float2 a, float2 b, PathsD carriageway, TownArea area)
+        {
+            float2 along = math.normalizesafe(b - a);
+            if (math.lengthsq(along) < 0.5f)
+            {
+                return false;
+            }
+
+            float2 probe = (a + b) * 0.5f + new float2(along.y, -along.x) * ProbeOffset;
+            return area.Contains(probe) && ClipperUtil.Contains(carriageway, probe);
+        }
+
+        /// <summary>The nearest road-matched outline edge in a direction, crossing only corner edges.</summary>
+        private static Match Neighbour(Match[] matches, int from, int step)
+        {
+            int count = matches.Length;
+            for (int i = 1; i < count; i++)
+            {
+                var match = matches[((from + step * i) % count + count) % count];
+                if (!match.road)
+                {
+                    break;
+                }
+
+                if (match.edge != null)
+                {
+                    return match;
+                }
+            }
+
+            return default;
+        }
+
+        /// <summary>
+        /// Groups outline edges along the same path and side into frontages. A run carries on over
+        /// a rounded corner on the inside of a bend in the same road; corners between different
+        /// roads end it, and give the junction node at each end.
+        /// </summary>
         private static void AddFrontages(Block block, Match[] matches)
         {
             int count = matches.Length;
             int start = -1;
             for (int k = 0; k < count; k++)
             {
-                if (matches[k].edge != null && !SameRun(matches[k], matches[(k - 1 + count) % count]))
+                if (matches[k].edge != null && !SameRun(Neighbour(matches, k, -1), matches[k]))
                 {
                     start = k;
                     break;
@@ -170,10 +234,11 @@ namespace StuMillman.TownForge
 
             if (start < 0)
             {
-                if (count > 0 && matches[0].edge != null)
+                int first = System.Array.FindIndex(matches, m => m.edge != null);
+                if (first >= 0)
                 {
                     // One path all the way round (a loop road): a single frontage.
-                    block.frontages.Add(NewFrontage(matches, 0, count, -1, -1));
+                    block.frontages.Add(NewFrontage(matches, first, count, -1, -1));
                 }
 
                 return;
@@ -188,17 +253,33 @@ namespace StuMillman.TownForge
                     continue;
                 }
 
+                // Extend over matched edges of the same run and over corner edges leading back to it.
                 int length = 1;
-                while (step + length < count && SameRun(matches[k], matches[(k + length) % count]))
+                int lastMatched = 0;
+                while (step + length < count)
                 {
+                    var next = matches[(k + length) % count];
+                    if (next.edge != null)
+                    {
+                        if (!SameRun(matches[k], next))
+                        {
+                            break;
+                        }
+
+                        lastMatched = length;
+                    }
+                    else if (!next.road || !SameRun(matches[k], Neighbour(matches, (k + length) % count, 1)))
+                    {
+                        break;
+                    }
+
                     length++;
                 }
 
-                var before = matches[(k - 1 + count) % count];
-                var after = matches[(k + length) % count];
-                var last = matches[(k + length - 1) % count];
-                int cornerBefore = SharedNode(matches[k].edge, before.edge);
-                int cornerAfter = SharedNode(last.edge, after.edge);
+                length = lastMatched + 1;
+                int last = (k + length - 1) % count;
+                int cornerBefore = SharedNode(matches[k].edge, Neighbour(matches, k, -1).edge);
+                int cornerAfter = SharedNode(matches[last].edge, Neighbour(matches, last, 1).edge);
                 block.frontages.Add(NewFrontage(matches, k, length, cornerBefore, cornerAfter));
                 step += length;
             }
@@ -214,6 +295,7 @@ namespace StuMillman.TownForge
                 side = first.left ? 1 : -1,
                 startIndex = start,
                 count = length,
+                pavementWidth = math.max(0f, first.edge.pavementWidth),
                 cornerNodeBefore = cornerBefore,
                 cornerNodeAfter = cornerAfter,
             };
@@ -262,6 +344,8 @@ namespace StuMillman.TownForge
         private struct Match
         {
             public StreetEdge edge;
+            /// <summary>Faces road surface (along a road or round a junction corner).</summary>
+            public bool road;
             /// <summary>True when the outline edge lies left of the street edge's direction.</summary>
             public bool left;
         }

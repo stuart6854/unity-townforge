@@ -34,12 +34,39 @@ namespace StuMillman.TownForge
         /// <summary>Counter-clockwise outline (seen from above).</summary>
         public List<float3> outline = new();
         public List<PolygonRing> holes = new();
-        /// <summary>roadEdges[i] is true when the edge outline[i] → outline[i + 1] runs along a road.</summary>
+        /// <summary>
+        /// roadEdges[i] is true when the edge outline[i] → outline[i + 1] faces road surface: along a
+        /// road, or round a junction's rounded corner.
+        /// </summary>
         public List<bool> roadEdges = new();
-        /// <summary>Width of the pavement just inside each road edge. Lots are cut from what is left.</summary>
+        /// <summary>
+        /// The street edge each outline edge runs along, or -1 (not a road, or a junction corner).
+        /// Empty for blocks from before v2 step 3.
+        /// </summary>
+        public List<int> edgeStreetIds = new();
+        /// <summary>Pavement width inside each outline edge (0 where there is none). Empty: use <see cref="pavementWidth"/> on road edges.</summary>
+        public List<float> edgePavements = new();
+        /// <summary>The widest pavement round the block. Lots are cut from what is left.</summary>
         public float pavementWidth;
         /// <summary>Runs of the outline that face one road path, in outline order (v2).</summary>
         public List<BlockFrontage> frontages = new();
+
+        /// <summary>Pavement width inside outline edge <paramref name="edge"/> (0 if it isn't a road edge).</summary>
+        public float PavementAt(int edge)
+        {
+            if (edge < 0 || edge >= roadEdges.Count || !roadEdges[edge])
+            {
+                return 0f;
+            }
+
+            return edge < edgePavements.Count ? edgePavements[edge] : pavementWidth;
+        }
+
+        /// <summary>The street edge outline edge <paramref name="edge"/> runs along, or -1.</summary>
+        public int StreetAt(int edge)
+        {
+            return edge >= 0 && edge < edgeStreetIds.Count ? edgeStreetIds[edge] : -1;
+        }
 
         /// <summary>Centre of the outline on the XZ plane (vertex average).</summary>
         public float2 Centroid
@@ -72,6 +99,8 @@ namespace StuMillman.TownForge
         public int side;
         public int startIndex;
         public int count;
+        /// <summary>Pavement width along this frontage.</summary>
+        public float pavementWidth;
         /// <summary>Junction at the start of the run, or -1.</summary>
         public int cornerNodeBefore = -1;
         /// <summary>Junction at the end of the run, or -1.</summary>

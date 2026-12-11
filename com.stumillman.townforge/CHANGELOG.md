@@ -1,6 +1,13 @@
 # Changelog
 
 ## [0.1.0] - Unreleased
+### Added (v2 roads, step 3: lots along any road)
+- Lots are cut along block frontages (`FrontageLotSplitter`): any run of a block's outline along one road, straight or bent, with side lines along the local normal and the back of the row a constant depth from the kerb. On straight roads it cuts exactly what the v1 splitter cut (checked lot by lot on the golden grid towns). Corner lots are where two frontages meet, round a rounded corner too.
+- Road settings: **Corner Radius** rounds the kerb at every junction (0 keeps square corners). Roads closer together than twice the radius are joined into one road surface, with a warning.
+- Each road's pavement width is its own (`RoadPath.pavementOverride`): blocks store a pavement width and street edge per outline edge (`Block.edgePavements`, `Block.edgeStreetIds`), and rounded corners take the wider pavement of the roads either side.
+- Lots know their streets (`LotClassifier`): `Lot.edgeKinds` (Street, Side, Back, Boundary per outline edge), `Lot.streetSides` (the runs facing each street, the one it faces first), `Lot.chordWidth`, and `frontageEdgeId` is filled in. A lot is tagged corner when it faces two different roads.
+- `LotFrame` measures the front within each building's own width and centres it in the lot's width at its depth, so buildings fit slanted and wedge-shaped lots. Rectangular lots place exactly as before.
+
 ### Added (v2 roads, step 2: hand-drawn roads)
 - Hand-drawn roads: on the builder, turn on **Edit Roads In Scene**, then **Draw Road** and click points on the ground (Enter or right-click finishes, Esc cancels). Click a road to select it and drag its points; Shift+click extends it, Ctrl+click adds or deletes a point, Delete removes it. Each road has a class (Main, Secondary, Alley) and an optional width. Edits mark Roads stale (`RoadEditing`, `RoadSceneTool`, `HandDrawnRoadSource`).
 - Road settings: **Generator** (Grid, or None for a town of hand-drawn roads only) and widths for Secondary roads and Alleys.

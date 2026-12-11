@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Clipper2Lib;
 using Unity.Mathematics;
+using UnityEngine;
 
 namespace StuMillman.TownForge
 {
@@ -17,6 +18,8 @@ namespace StuMillman.TownForge
         private const float MaxRunOn = 5f;
         private const float RunOnMargin = 0.1f;
         private const double ArcTolerance = 0.02;
+        /// <summary>Filled area, in corner radii squared, above which the closing must have joined two roads.</summary>
+        private const float MergedFillFactor = 10f;
 
         public PathsD Carriageway { get; private set; } = new();
 
@@ -26,7 +29,11 @@ namespace StuMillman.TownForge
         /// </summary>
         public Dictionary<int, List<float2>> Centrelines { get; } = new();
 
-        public static RoadGeometry Build(StreetGraph graph, TownArea area)
+        /// <param name="cornerRadius">
+        /// Kerb radius at block corners: the carriageway is closed (grown then shrunk by this),
+        /// which rounds every inside corner of the road surface, whatever the junction's shape.
+        /// </param>
+        public static RoadGeometry Build(StreetGraph graph, TownArea area, float cornerRadius = 0f)
         {
             var nodes = new Dictionary<int, StreetNode>();
             foreach (var node in graph.nodes)
@@ -74,7 +81,37 @@ namespace StuMillman.TownForge
             }
 
             geometry.Carriageway = ClipperUtil.Union(shapes);
+            if (cornerRadius > 0.01f && geometry.Carriageway.Count > 0)
+            {
+                geometry.Carriageway = Close(geometry.Carriageway, cornerRadius);
+            }
+
             return geometry;
+        }
+
+        /// <summary>
+        /// Morphological closing: fills every inside corner with an arc of <paramref name="radius"/>.
+        /// It also fills gaps narrower than twice the radius, which joins roads that close; warn then.
+        /// </summary>
+        private static PathsD Close(PathsD carriageway, float radius)
+        {
+            var grown = Clipper.InflatePaths(carriageway, radius, JoinType.Round, EndType.Polygon, 2.0, ClipperUtil.Precision, ArcTolerance);
+            var closed = Clipper.InflatePaths(grown, -radius, JoinType.Round, EndType.Polygon, 2.0, ClipperUtil.Precision, ArcTolerance);
+            closed = ClipperUtil.Union(closed);
+
+            // A corner fillet, even at a sharp junction, is a few r²; a filled gap between two roads is much more.
+            double largestFill = 0;
+            foreach (var piece in ClipperUtil.DifferenceShapes(closed, carriageway))
+            {
+                largestFill = System.Math.Max(largestFill, piece.area);
+            }
+
+            if (largestFill > MergedFillFactor * radius * radius)
+            {
+                Debug.LogWarning($"TownForge: roads closer together than twice the corner radius ({radius:0.#} m) were joined into one road surface. Lower the corner radius or move the roads apart.");
+            }
+
+            return closed;
         }
 
         private static void Widen(Dictionary<int, float> widths, StreetNode node, float half)
