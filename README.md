@@ -37,7 +37,7 @@ A town mixes styles through **districts**: polygons painted on the state, each p
 - **Tags** added to every lot (for example `suburb`, `downtown`). Lots touching two crossing roads also get `corner`.
 - **Lot strategy**, how blocks are split:
   - `FrontageLotStrategy` – detached plots of random width along each road (suburbs).
-  - `TerracedLotStrategy` – picks a building first and cuts each lot to its width, so buildings stand wall to wall (downtown). Use with Fill Frontage on and a side gap of 0. It reads building widths from the profile's providers, so after changing a catalog, regenerate Lots.
+  - `TerracedLotStrategy` – picks a building first and cuts each lot to its width, so buildings stand wall to wall (downtown). Use with Fill Frontage on and a side gap of 0. It reads building widths from the profile's providers, so changing a catalog marks Lots stale. Corner lots are cut to a building's width too.
   - `WholeBlockLotStrategy` – one lot per block (warehouses, landmarks).
   - Frontage and terraced lots can reserve a lot at each block corner first (tagged `corner`).
 - **Lot settings**: frontage and depth ranges.
@@ -59,6 +59,22 @@ Each district profile can point to a **Dressing Kit**. Everything it adds sits a
 - **Yard props** picked by weight, each limited to the front yard, back yard or anywhere, kept clear of the building, the strips and each other.
 
 Paths need to know where a building stands and where its door is: built-in providers report both with `BuildingRequest.SetFootprint`; custom providers should do the same. Fence pieces fill each run end to end, overlapping slightly where a run isn't a whole number of pieces.
+
+## Keeping stages up to date
+
+Editing a district profile, premade catalog or dressing kit in its Inspector marks the stages it affects stale in every state that uses it: lot settings and strategy mark Lots, building settings, providers and catalogs mark Buildings (Lots for terraced profiles), and dressing kits mark Dressing. Regenerate the stale stage to see the change.
+
+The builder marks the generated objects Static (batching and reflection probes) so Unity can batch the many fence and prop pieces. Turn **Mark Static** off on the builder if you need to move pieces at runtime.
+
+## Tests
+
+EditMode tests live in `com.stumillman.townforge/Tests/Editor`. They build a small greybox town in memory and check that the same seeds give the same town, replay rebuilds it, lots stay inside their blocks without overlapping, buildings stay inside their lots, paths reach the door, fences leave no gaps, and asset edits mark the right stage stale. To run them in a project, add the package to `testables` in `Packages/manifest.json`:
+
+```json
+"testables": [ "com.stumillman.townforge" ]
+```
+
+then open Window > General > Test Runner > EditMode.
 
 ## Quick start
 

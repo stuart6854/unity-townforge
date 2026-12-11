@@ -17,6 +17,8 @@ namespace StuMillman.TownForge
         [SerializeField] private TownGenerationState _state;
         [Tooltip("Used for roads and pavements when the state has no road kit.")]
         [SerializeField] private Material _roadMaterial;
+        [Tooltip("Mark the generated objects Static (batching and reflection probes) in the editor, so Unity can batch the thousands of fence and prop pieces. Turn off to move pieces at runtime.")]
+        [SerializeField] private bool _markStatic = true;
         [SerializeField] private bool _drawBlockGizmos = true;
         [SerializeField] private bool _drawLotGizmos = true;
         [SerializeField] private bool _drawDistrictGizmos = true;
@@ -77,6 +79,17 @@ namespace StuMillman.TownForge
             BuildRoads(root);
             BuildBuildings(root);
             BuildDressing(root);
+#if UNITY_EDITOR
+            if (_markStatic)
+            {
+                const UnityEditor.StaticEditorFlags flags = UnityEditor.StaticEditorFlags.BatchingStatic
+                    | UnityEditor.StaticEditorFlags.ReflectionProbeStatic;
+                foreach (var child in root.GetComponentsInChildren<Transform>(true))
+                {
+                    UnityEditor.GameObjectUtility.SetStaticEditorFlags(child.gameObject, flags);
+                }
+            }
+#endif
         }
 
         private void BuildRoads(Transform root)

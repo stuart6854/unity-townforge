@@ -22,7 +22,12 @@ namespace StuMillman.TownForge
         private const float OnEdgeTolerance = 0.05f;
         private const float ProbeDepth = 0.25f;
 
-        public static void Split(LotSplitContext context, bool reserveCorners, LotWidthPicker pickWidth)
+        /// <summary>
+        /// Cuts the block's lots. With <paramref name="cornerWidth"/>, a reserved corner lot is only as
+        /// wide along its front road as that picker says (building-first), instead of the full depth of
+        /// the crossing road's row; the rest of that stretch goes to the front road's next lots.
+        /// </summary>
+        public static void Split(LotSplitContext context, bool reserveCorners, LotWidthPicker pickWidth, LotWidthPicker cornerWidth = null)
         {
             var outline = context.Outline;
             var block = context.Block;
@@ -40,7 +45,7 @@ namespace StuMillman.TownForge
 
             if (reserveCorners)
             {
-                CutCorners(context, depths, ref region);
+                CutCorners(context, depths, cornerWidth, ref region);
             }
 
             // Road edges, longest first (index breaks ties), so lots line up along the long sides.
@@ -219,7 +224,7 @@ namespace StuMillman.TownForge
         /// One lot at each convex corner where two crossing road edges meet. It spans the depth of
         /// each row along the other road, so both rows end flush against it, and faces the longer road.
         /// </summary>
-        private static void CutCorners(LotSplitContext context, float[] depths, ref PathsD region)
+        private static void CutCorners(LotSplitContext context, float[] depths, LotWidthPicker cornerWidth, ref PathsD region)
         {
             var outline = context.Outline;
             var limits = context.Limits;
@@ -252,6 +257,31 @@ namespace StuMillman.TownForge
                     continue; // the edge is too short to give a corner its own lot
                 }
 
+                // The lot fronts the longer road. Building-first: its width along that road comes
+                // from the picker, at most the crossing row's depth.
+                bool facesOutgoing = lengthOut >= lengthIn;
+                if (cornerWidth != null)
+                {
+                    // Corner streams come after the edge streams (edges use 1..count).
+                    var rng = context.CreateRng(count + 1 + i);
+                    // Spans run from the road edge, so the first stretch of each is pavement.
+                    float pavement = math.max(0f, context.Block.pavementWidth);
+                    float span = (facesOutgoing ? spanOut : spanIn) - pavement;
+                    float depth = (facesOutgoing ? spanIn : spanOut) - pavement;
+                    if (span > 0f && cornerWidth(ref rng, span, depth, out float width) && width > 0.01f && width < span)
+                    {
+                        width += pavement;
+                        if (facesOutgoing)
+                        {
+                            spanOut = width;
+                        }
+                        else
+                        {
+                            spanIn = width;
+                        }
+                    }
+                }
+
                 quad.Clear();
                 quad.Add(v);
                 quad.Add(v + u * spanOut);
@@ -271,7 +301,6 @@ namespace StuMillman.TownForge
                 }
 
                 region = ClipperUtil.Difference(region, new PathsD { ClipperUtil.ToPath(piece.outer) });
-                bool facesOutgoing = lengthOut >= lengthIn;
                 context.AddLot(id, piece.outer, facesOutgoing ? u : w, facesOutgoing ? spanOut : spanIn, facesOutgoing ? spanIn : spanOut, true);
             }
         }

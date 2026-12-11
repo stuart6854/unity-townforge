@@ -351,7 +351,7 @@ namespace StuMillman.TownForge
         /// is covered end to end: pieces overlap slightly where the run isn't a whole number of
         /// pieces long. A run shorter than half a piece is left open.
         /// </summary>
-        private static void Tile(KitPiece piece, float2 a, float2 b, List<float2> blocked, float y, List<PiecePlacement> output)
+        internal static void Tile(KitPiece piece, float2 a, float2 b, List<float2> blocked, float y, List<PiecePlacement> output)
         {
             float length = math.distance(a, b);
             float step = piece.size.y;

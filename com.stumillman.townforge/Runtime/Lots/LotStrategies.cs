@@ -70,7 +70,7 @@ namespace StuMillman.TownForge
             float setback = math.max(0f, settings.frontSetback);
             var fitting = new List<FootprintOption>();
 
-            EdgeLotSplitter.Split(context, reserveCorners, (ref Unity.Mathematics.Random rng, float remaining, float depth, out float width) =>
+            LotWidthPicker pick = (ref Unity.Mathematics.Random rng, float remaining, float depth, out float width) =>
             {
                 fitting.Clear();
                 float total = 0f;
@@ -114,7 +114,10 @@ namespace StuMillman.TownForge
                 }
 
                 return true;
-            });
+            };
+
+            // Corner lots are cut to a building's width too, so the row stays wall to wall.
+            EdgeLotSplitter.Split(context, reserveCorners, pick, pick);
         }
     }
 

@@ -11,7 +11,7 @@ namespace StuMillman.TownForge.Editor
         public override void OnInspectorGUI()
         {
             var profile = (DistrictProfile)target;
-            DrawDefaultInspector();
+            DrawFields(profile);
             EditorGUILayout.Space();
 
             string current = profile.lotStrategy != null ? ObjectNames.NicifyVariableName(profile.lotStrategy.GetType().Name) : "None (detached plots)";
@@ -37,7 +37,42 @@ namespace StuMillman.TownForge.Editor
                 }
 
                 EditorUtility.SetDirty(profile);
+                StaleMarker.MarkDependents(profile, StaleMarker.Change.Buildings);
             }
+        }
+
+        /// <summary>The default inspector, field by field, so each change marks the right stage stale.</summary>
+        private void DrawFields(DistrictProfile profile)
+        {
+            serializedObject.Update();
+            var property = serializedObject.GetIterator();
+            bool enterChildren = true;
+            while (property.NextVisible(enterChildren))
+            {
+                enterChildren = false;
+                using (new EditorGUI.DisabledScope(property.propertyPath == "m_Script"))
+                {
+                    EditorGUI.BeginChangeCheck();
+                    EditorGUILayout.PropertyField(property, true);
+                    if (EditorGUI.EndChangeCheck())
+                    {
+                        serializedObject.ApplyModifiedProperties();
+                        StaleMarker.MarkDependents(profile, GetChange(property.name));
+                    }
+                }
+            }
+
+            serializedObject.ApplyModifiedProperties();
+        }
+
+        private static StaleMarker.Change GetChange(string field)
+        {
+            return field switch
+            {
+                nameof(DistrictProfile.buildings) or nameof(DistrictProfile.providers) => StaleMarker.Change.Buildings,
+                nameof(DistrictProfile.dressing) => StaleMarker.Change.Dressing,
+                _ => StaleMarker.Change.Lots,
+            };
         }
 
         private static void ShowTypeMenu<T>(Action<Type> onPick)
@@ -63,6 +98,7 @@ namespace StuMillman.TownForge.Editor
             Undo.RecordObject(profile, "Set lot strategy");
             profile.lotStrategy = (ILotStrategy)Activator.CreateInstance(type);
             EditorUtility.SetDirty(profile);
+            StaleMarker.MarkDependents(profile, StaleMarker.Change.Lots);
         }
 
         private void AddProvider(Type type)
@@ -71,6 +107,7 @@ namespace StuMillman.TownForge.Editor
             Undo.RecordObject(profile, "Add building provider");
             profile.providers.Add((IBuildingProvider)Activator.CreateInstance(type));
             EditorUtility.SetDirty(profile);
+            StaleMarker.MarkDependents(profile, StaleMarker.Change.Buildings);
         }
     }
 }

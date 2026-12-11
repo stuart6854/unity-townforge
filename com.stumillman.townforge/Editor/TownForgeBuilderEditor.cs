@@ -106,7 +106,6 @@ namespace StuMillman.TownForge.Editor
                 SceneView.RepaintAll();
             }
 
-            EditorGUILayout.HelpBox("Changes inside a profile or catalog asset don't mark stages stale: regenerate Lots or Buildings to see them.", MessageType.None);
         }
 
         private bool DrawProperties(params string[] names)

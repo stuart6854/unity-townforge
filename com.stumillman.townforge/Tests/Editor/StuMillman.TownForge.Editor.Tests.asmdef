@@ -1,0 +1,27 @@
+{
+    "name": "StuMillman.TownForge.Editor.Tests",
+    "rootNamespace": "StuMillman.TownForge.Tests",
+    "references": [
+        "StuMillman.TownForge",
+        "StuMillman.TownForge.Editor",
+        "Unity.Mathematics",
+        "Clipper2Lib",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

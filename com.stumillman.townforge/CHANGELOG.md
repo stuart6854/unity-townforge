@@ -1,6 +1,14 @@
 # Changelog
 
 ## [0.1.0] - Unreleased
+### Added (polish)
+- EditMode tests (`Tests/Editor`): determinism (regenerate, replay, re-roll), lot, building, path and fence geometry, and stale marking. They build their own greybox town in memory.
+- Editing a district profile, premade catalog or dressing kit marks the affected stages stale in every state that uses it (`StaleMarker`); the builder's "changes don't mark stages stale" note is gone.
+- `TownForgeBuilder` Mark Static option (on by default): generated objects are batching- and reflection-probe-static in the editor.
+
+### Changed (polish)
+- Terraced corner lots are cut to a building's width (`EdgeLotSplitter.Split` takes an optional corner width picker) instead of the full depth of the crossing row, so corner buildings join the terrace. Terraced layouts change for the same seeds.
+
 ### Added (dressing)
 - Dressing stage (`LotDressingStage`), in the default pipeline. Per lot, from the district profile's `DressingKit`: a path from the front door to the pavement, an optional driveway with a parked prop, a street fence with gaps for them, and yard props by zone (front, back, any). Fences between lots are placed once per shared edge. Lots can be locked or re-rolled one at a time.
 - Scene builder adds lot surfaces (each block behind its pavement, at kerb height) and path and driveway meshes.

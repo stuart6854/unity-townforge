@@ -26,6 +26,7 @@ namespace StuMillman.TownForge.Editor
                         Undo.RecordObject(catalog, "Add prefabs to catalog");
                         AddPrefabs(catalog, prefabs);
                         EditorUtility.SetDirty(catalog);
+                        StaleMarker.MarkDependents(catalog, StaleMarker.Change.Buildings);
                     }
                 }
 
@@ -34,11 +35,15 @@ namespace StuMillman.TownForge.Editor
                     Undo.RecordObject(catalog, "Re-measure catalog");
                     catalog.MeasureAll(true);
                     EditorUtility.SetDirty(catalog);
+                    StaleMarker.MarkDependents(catalog, StaleMarker.Change.Buildings);
                 }
             }
 
             EditorGUILayout.Space();
-            DrawDefaultInspector();
+            if (DrawDefaultInspector())
+            {
+                StaleMarker.MarkDependents(catalog, StaleMarker.Change.Buildings);
+            }
         }
 
         [MenuItem("Assets/Create/TownForge/Premade Catalog From Selected Prefabs", priority = 200)]
