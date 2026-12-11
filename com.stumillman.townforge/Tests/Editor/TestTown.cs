@@ -15,6 +15,8 @@ namespace StuMillman.TownForge.Tests
         public readonly TownGenerationState State;
         public readonly DistrictProfile Profile;
         public readonly DressingKit Kit;
+        /// <summary>Crossings, lamps and corner props, for <see cref="RoadFurniture"/>.</summary>
+        public readonly RoadKit Roads;
 
         private readonly List<Object> _owned = new();
 
@@ -26,6 +28,10 @@ namespace StuMillman.TownForge.Tests
             Kit.lotFence = Piece(Box("Fence", new Vector3(0.1f, 1.8f, 2.5f)));
             Kit.yardProps.Add(new DressingProp { piece = Piece(Box("Tree", new Vector3(1.5f, 4f, 1.5f))) });
             Kit.drivewayProps.Add(new DressingProp { piece = Piece(Box("Car", new Vector3(1.8f, 1.4f, 4.2f))) });
+            Roads = Own(ScriptableObject.CreateInstance<RoadKit>());
+            Roads.crossing = Piece(Box("Crossing", new Vector3(3f, 0.02f, 0.6f)));
+            Roads.lamp = Piece(Box("Lamp", new Vector3(0.3f, 4f, 0.3f)));
+            Roads.cornerProp = Piece(Box("Bin", new Vector3(0.6f, 1f, 0.6f)));
             Kit.minYardProps = 1;
             Kit.maxYardProps = 3;
 
@@ -77,6 +83,14 @@ namespace StuMillman.TownForge.Tests
             }
 
             return generator;
+        }
+
+        /// <summary>The road kit's pieces for the current roads and blocks.</summary>
+        public List<PiecePlacement> BuildFurniture()
+        {
+            var output = new List<PiecePlacement>();
+            RoadFurniture.Build(State, Roads, output);
+            return output;
         }
 
         /// <summary>The generated output as JSON, for comparing two runs.</summary>

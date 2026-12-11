@@ -176,7 +176,7 @@ namespace StuMillman.TownForge
             }
 
             block.pavementWidth = block.roadEdges.Contains(true) ? widest : defaultPavement;
-            AddFrontages(block, matches);
+            AddFrontages(block, matches, lookup);
             return block;
         }
 
@@ -219,7 +219,7 @@ namespace StuMillman.TownForge
         /// a rounded corner on the inside of a bend in the same road; corners between different
         /// roads end it, and give the junction node at each end.
         /// </summary>
-        private static void AddFrontages(Block block, Match[] matches)
+        private static void AddFrontages(Block block, Match[] matches, EdgeLookup lookup)
         {
             int count = matches.Length;
             int start = -1;
@@ -278,8 +278,8 @@ namespace StuMillman.TownForge
 
                 length = lastMatched + 1;
                 int last = (k + length - 1) % count;
-                int cornerBefore = SharedNode(matches[k].edge, Neighbour(matches, k, -1).edge);
-                int cornerAfter = SharedNode(matches[last].edge, Neighbour(matches, last, 1).edge);
+                int cornerBefore = lookup.MeetingNode(matches[k].edge, Neighbour(matches, k, -1).edge, block.outline[k].xz);
+                int cornerAfter = lookup.MeetingNode(matches[last].edge, Neighbour(matches, last, 1).edge, block.outline[(last + 1) % count].xz);
                 block.frontages.Add(NewFrontage(matches, k, length, cornerBefore, cornerAfter));
                 step += length;
             }
@@ -356,6 +356,55 @@ namespace StuMillman.TownForge
             private readonly List<StreetEdge> _edges = new();
             private readonly List<List<float2>> _lines = new();
             private readonly List<float4> _bounds = new();
+
+            /// <summary>
+            /// The junction where the roads of two edges meet near <paramref name="near"/>: the node the
+            /// edges share, or else the nearest node shared by any edges of the two roads (the kerb can
+            /// run past a node where a third road crosses on the far side). -1 if there is none close by.
+            /// </summary>
+            public int MeetingNode(StreetEdge a, StreetEdge b, float2 near)
+            {
+                int direct = SharedNode(a, b);
+                if (direct >= 0 || a == null || b == null || a.pathId == b.pathId)
+                {
+                    return direct;
+                }
+
+                float reach = 4f * math.max(a.width, b.width) + 10f;
+                int best = -1;
+                float bestDistance = reach;
+                foreach (var e in _edges)
+                {
+                    if (e.pathId != a.pathId || e.points.Count < 2)
+                    {
+                        continue;
+                    }
+
+                    foreach (var f in _edges)
+                    {
+                        if (f.pathId != b.pathId)
+                        {
+                            continue;
+                        }
+
+                        int node = SharedNode(e, f);
+                        if (node < 0)
+                        {
+                            continue;
+                        }
+
+                        float2 at = node == e.fromNode ? e.points[0].xz : e.points[^1].xz;
+                        float distance = math.distance(at, near);
+                        if (distance < bestDistance || (distance == bestDistance && node < best))
+                        {
+                            bestDistance = distance;
+                            best = node;
+                        }
+                    }
+                }
+
+                return best;
+            }
 
             public EdgeLookup(StreetGraph graph, RoadGeometry geometry)
             {

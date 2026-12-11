@@ -137,39 +137,28 @@ namespace StuMillman.TownForge
                 TryAddDriveway(kit, outline, front, right, centre, size, y, ref rng, record, blockers);
             }
 
-            // Street fence along every edge that meets the pavement, with gaps for the strips.
+            // Street fence along every run of the outline that meets the pavement, with gaps for the strips.
             var block = state.blocks.Find(b => b.id == lot.blockId);
             if (kit.streetFence.IsSet && kit.streetFence.size.y > 0.05f && block != null)
             {
                 var gaps = new List<float2>();
-                for (int i = 0; i < outline.Count; i++)
+                foreach (var line in StreetLines(lot, outline, block))
                 {
-                    float2 a = outline[i];
-                    float2 b = outline[(i + 1) % outline.Count];
-                    if (!IsStreetEdge(a, b, block))
-                    {
-                        continue;
-                    }
-
-                    float2 along = math.normalizesafe(b - a);
-                    float2 inward = new float2(-along.y, along.x);
-                    a += inward * kit.streetFenceInset;
-                    b += inward * kit.streetFenceInset;
-
+                    var fence = new PolylineMeasure(Inset(line, kit.streetFenceInset));
                     gaps.Clear();
                     foreach (var strip in record.strips)
                     {
-                        if (math.abs(math.dot(strip.start - a, inward)) > kit.streetFenceInset + 1f)
+                        float s = fence.Project(strip.start, out float distance);
+                        if (distance > kit.streetFenceInset + 1f)
                         {
                             continue;
                         }
 
-                        float s = math.dot(strip.start - a, along);
                         float half = strip.width * 0.5f + 0.3f;
                         gaps.Add(new float2(s - half, s + half));
                     }
 
-                    Tile(kit.streetFence, a, b, gaps, y, record.pieces);
+                    TilePolyline(kit.streetFence, fence.Points, gaps, y, record.pieces);
                 }
             }
 
@@ -332,46 +321,165 @@ namespace StuMillman.TownForge
                     }
 
                     var outline = Outline2D(lot.outline);
-                    float2 front = math.normalizesafe(lot.frontDirection.xz, new float2(0f, 1f));
                     float y = new LotFrame(lot).Height + state.KerbHeight;
-                    for (int i = 0; i < outline.Count; i++)
-                    {
-                        float2 a = outline[i];
-                        float2 b = outline[(i + 1) % outline.Count];
-                        if (math.distance(a, b) < 0.1f || (block != null && IsStreetEdge(a, b, block)))
-                        {
-                            continue;
-                        }
+                    var kinds = EdgeKinds(lot, outline, block);
+                    int count = outline.Count;
 
-                        float2 along = math.normalize(b - a);
-                        float2 outward = new float2(along.y, -along.x);
-                        bool back = math.dot(outward, front) < -0.7f;
-                        if (back ? !kit.fenceBack : !kit.fenceSides)
+                    // Runs of consecutive edges that get the same fence (side or back), tiled as one line.
+                    int first = 0;
+                    while (first < count && kinds[first] == kinds[(first - 1 + count) % count])
+                    {
+                        first++;
+                    }
+
+                    first %= count;
+                    var line = new List<float2>();
+                    for (int done = 0; done < count;)
+                    {
+                        int start = (first + done) % count;
+                        var kind = kinds[start];
+                        line.Clear();
+                        line.Add(outline[start]);
+                        int length = 0;
+                        do
+                        {
+                            line.Add(outline[(start + length + 1) % count]);
+                            length++;
+                        }
+                        while (done + length < count && kinds[(start + length) % count] == kind);
+
+                        done += length;
+                        bool fenced = kind == LotEdgeKind.Back ? kit.fenceBack : kind == LotEdgeKind.Side && kit.fenceSides;
+                        if (!fenced)
                         {
                             continue;
                         }
 
                         // Skip the stretches another lot has already fenced.
                         covered.Clear();
-                        foreach (var (c, d) in placed)
+                        float station = 0f;
+                        for (int i = 0; i + 1 < line.Count; i++)
                         {
-                            float2 dir = math.normalizesafe(d - c);
-                            if (math.abs(Polygon2D.Cross(along, dir)) > ParallelTolerance || math.abs(Polygon2D.Cross(along, c - a)) > EdgeTolerance)
+                            float2 a = line[i];
+                            float2 b = line[i + 1];
+                            float edge = math.distance(a, b);
+                            if (edge >= 0.1f)
                             {
-                                continue;
+                                float2 along = (b - a) / edge;
+                                foreach (var (c, d) in placed)
+                                {
+                                    float2 dir = math.normalizesafe(d - c);
+                                    if (math.abs(Polygon2D.Cross(along, dir)) > ParallelTolerance || math.abs(Polygon2D.Cross(along, c - a)) > EdgeTolerance)
+                                    {
+                                        continue;
+                                    }
+
+                                    float tc = math.clamp(math.dot(c - a, along), 0f, edge);
+                                    float td = math.clamp(math.dot(d - a, along), 0f, edge);
+                                    if (math.abs(td - tc) > 1e-4f)
+                                    {
+                                        covered.Add(new float2(station + math.min(tc, td), station + math.max(tc, td)));
+                                    }
+                                }
                             }
 
-                            float tc = math.dot(c - a, along);
-                            float td = math.dot(d - a, along);
-                            covered.Add(new float2(math.min(tc, td), math.max(tc, td)));
+                            station += edge;
                         }
 
-                        Tile(kit.lotFence, a, b, covered, y, record.boundaryPieces);
-                        placed.Add((a, b));
+                        TilePolyline(kit.lotFence, line, covered, y, record.boundaryPieces);
+                        for (int i = 0; i + 1 < line.Count; i++)
+                        {
+                            if (math.distance(line[i], line[i + 1]) >= 0.1f)
+                            {
+                                placed.Add((line[i], line[i + 1]));
+                            }
+                        }
                     }
                 }
             }
         }
+
+        /// <summary>
+        /// What lies along each edge of the lot: from <see cref="Lot.edgeKinds"/>, or worked out from
+        /// the block for lots from before v2 step 3. Boundary edges count as sides or backs by direction.
+        /// </summary>
+        private static List<LotEdgeKind> EdgeKinds(Lot lot, List<float2> outline, Block block)
+        {
+            float2 front = math.normalizesafe(lot.frontDirection.xz, new float2(0f, 1f));
+            bool known = lot.edgeKinds.Count == outline.Count;
+            var kinds = new List<LotEdgeKind>(outline.Count);
+            for (int i = 0; i < outline.Count; i++)
+            {
+                float2 a = outline[i];
+                float2 b = outline[(i + 1) % outline.Count];
+                var kind = known ? lot.edgeKinds[i] : LotEdgeKind.Boundary;
+                if (!known && block != null && IsStreetEdge(a, b, block))
+                {
+                    kind = LotEdgeKind.Street;
+                }
+
+                if (kind == LotEdgeKind.Boundary)
+                {
+                    float2 along = math.normalizesafe(b - a);
+                    float2 outward = new float2(along.y, -along.x);
+                    kind = math.dot(outward, front) < -0.7f ? LotEdgeKind.Back : LotEdgeKind.Side;
+                }
+
+                kinds.Add(kind);
+            }
+
+            return kinds;
+        }
+
+        /// <summary>The lot's runs along the pavement: its street sides, or for lots from before v2 step 3 each street edge.</summary>
+        private static IEnumerable<List<float2>> StreetLines(Lot lot, List<float2> outline, Block block)
+        {
+            if (lot.edgeKinds.Count == outline.Count)
+            {
+                foreach (var side in lot.streetSides)
+                {
+                    yield return Outline2D(side.line);
+                }
+
+                yield break;
+            }
+
+            for (int i = 0; i < outline.Count; i++)
+            {
+                float2 a = outline[i];
+                float2 b = outline[(i + 1) % outline.Count];
+                if (IsStreetEdge(a, b, block))
+                {
+                    yield return new List<float2> { a, b };
+                }
+            }
+        }
+
+        /// <summary>The line moved <paramref name="inset"/> to its left (into the lot), mitred at the corners.</summary>
+        private static List<float2> Inset(List<float2> line, float inset)
+        {
+            var result = new List<float2>(line.Count);
+            for (int i = 0; i < line.Count; i++)
+            {
+                float2 before = i > 0 ? Left(line[i - 1], line[i]) : float2.zero;
+                float2 after = i + 1 < line.Count ? Left(line[i], line[i + 1]) : float2.zero;
+                float2 normal = math.normalizesafe(before + after);
+                float2 reference = math.lengthsq(after) > 0f ? after : before;
+                float scale = math.max(0.5f, math.dot(normal, reference));
+                result.Add(line[i] + normal * (inset / scale));
+            }
+
+            return result;
+        }
+
+        private static float2 Left(float2 a, float2 b)
+        {
+            float2 along = math.normalizesafe(b - a);
+            return new float2(-along.y, along.x);
+        }
+
+        /// <summary>Vertices turning more than about 20 degrees break a fence run.</summary>
+        private const float BreakCos = 0.94f;
 
         /// <summary>
         /// Fills a→b with pieces, skipping the blocked intervals (distances along a→b). Each free run
@@ -380,20 +488,48 @@ namespace StuMillman.TownForge
         /// </summary>
         internal static void Tile(KitPiece piece, float2 a, float2 b, List<float2> blocked, float y, List<PiecePlacement> output)
         {
-            float length = math.distance(a, b);
+            TilePolyline(piece, new List<float2> { a, b }, blocked, y, output);
+        }
+
+        /// <summary>
+        /// Fills a polyline with pieces, skipping the blocked intervals (arc-length stations). The line
+        /// is split into runs at sharp vertices; each free stretch of a run is covered end to end, each
+        /// piece at the middle of its span and facing along the span's chord, so the ends meet round
+        /// gentle bends. A stretch shorter than half a piece is left open.
+        /// </summary>
+        internal static void TilePolyline(KitPiece piece, IReadOnlyList<float2> line, List<float2> blocked, float y, List<PiecePlacement> output)
+        {
             float step = piece.size.y;
-            if (length < step * 0.5f || step < 0.05f)
+            if (line.Count < 2 || step < 0.05f)
             {
                 return;
             }
 
-            float2 along = (b - a) / length;
+            var measure = new PolylineMeasure(line);
             blocked.Sort((p, q) => p.x.CompareTo(q.x));
-            float cursor = 0f;
+            float runStart = 0f;
+            for (int v = 1; v < line.Count; v++)
+            {
+                bool last = v == line.Count - 1;
+                if (!last && math.dot(math.normalizesafe(line[v] - line[v - 1]), math.normalizesafe(line[v + 1] - line[v])) >= BreakCos)
+                {
+                    continue;
+                }
+
+                float runEnd = measure.StationOfVertex(v);
+                TileRun(piece, measure, runStart, runEnd, blocked, y, output);
+                runStart = runEnd;
+            }
+        }
+
+        private static void TileRun(KitPiece piece, PolylineMeasure line, float runStart, float runEnd, List<float2> blocked, float y, List<PiecePlacement> output)
+        {
+            float step = piece.size.y;
+            float cursor = runStart;
             for (int i = 0; i <= blocked.Count; i++)
             {
-                float runEnd = i < blocked.Count ? math.clamp(blocked[i].x, 0f, length) : length;
-                float run = runEnd - cursor;
+                float freeEnd = i < blocked.Count ? math.clamp(blocked[i].x, runStart, runEnd) : runEnd;
+                float run = freeEnd - cursor;
                 if (run >= step * 0.5f)
                 {
                     int count = math.max(1, (int)math.ceil(run / step - 0.02f));
@@ -407,14 +543,18 @@ namespace StuMillman.TownForge
 
                     for (int k = 0; k < count; k++)
                     {
-                        float2 p = a + along * (first + spacing * k);
+                        float centre = first + spacing * k;
+                        float2 from = line.PointAt(math.max(cursor, centre - step * 0.5f));
+                        float2 to = line.PointAt(math.min(freeEnd, centre + step * 0.5f));
+                        float2 p = (from + to) * 0.5f;
+                        float2 along = math.normalizesafe(to - from, line.DirectionAt(centre));
                         output.Add(piece.Place(new float3(p.x, y, p.y), along));
                     }
                 }
 
                 if (i < blocked.Count)
                 {
-                    cursor = math.max(cursor, math.clamp(blocked[i].y, 0f, length));
+                    cursor = math.max(cursor, math.clamp(blocked[i].y, runStart, runEnd));
                 }
             }
         }

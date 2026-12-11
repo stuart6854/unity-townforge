@@ -182,7 +182,7 @@ namespace StuMillman.TownForge.Tests
             town.GenerateAll(StageId.Roads);
         }
 
-        private static TestTown BentTown(string name, string strategy)
+        internal static TestTown BentTown(string name, string strategy)
         {
             var town = new TestTown(Strategy(strategy));
             switch (name)

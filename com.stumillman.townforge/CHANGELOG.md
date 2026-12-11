@@ -1,6 +1,16 @@
 # Changelog
 
 ## [0.1.0] - Unreleased
+### Added (v2 roads, step 4: dressing and road furniture on any road)
+- Fences tile along polylines (`LotDressingStage.TilePolyline`): each piece sits at the middle of its span facing along its chord, so runs carry on round bends and rounded corners; vertices sharper than about 20 degrees start a new run.
+- Street fences run along each lot's street sides, and lot fences use the lot's edge kinds (side or back) instead of guessing from directions. Lots from before v2 step 3 fall back to the old tests.
+- Street lamps are spaced along each block frontage by arc length, so a bent road gets one evenly spaced row, and each road's own pavement width is used (no lamps where a road has no pavement).
+- Corner props stand where two frontages meet at a junction: on the bisector of a square corner, or at the middle of a rounded one.
+- Crossings sit along each junction arm's centreline, facing along the road there, so they line up with angled and bent roads.
+
+### Fixed
+- A frontage now finds the junction it turns round when a third road crosses one of its roads on the far side of the street.
+
 ### Added (v2 roads, step 3: lots along any road)
 - Lots are cut along block frontages (`FrontageLotSplitter`): any run of a block's outline along one road, straight or bent, with side lines along the local normal and the back of the row a constant depth from the kerb. On straight roads it cuts exactly what the v1 splitter cut (checked lot by lot on the golden grid towns). Corner lots are where two frontages meet, round a rounded corner too.
 - Road settings: **Corner Radius** rounds the kerb at every junction (0 keeps square corners). Roads closer together than twice the radius are joined into one road surface, with a warning.

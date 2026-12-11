@@ -253,7 +253,7 @@ namespace StuMillman.TownForge
         /// straight on (their kerbs meet at a vertex, as at a square junction or where two roads leaving
         /// the town cross just outside it), or round a rounded corner of the junction they share.
         /// </summary>
-        private static bool Meet(Block block, int count, BlockFrontage a, BlockFrontage b)
+        internal static bool Meet(Block block, int count, BlockFrontage a, BlockFrontage b)
         {
             int k = (a.startIndex + a.count) % count;
             if (k == b.startIndex)

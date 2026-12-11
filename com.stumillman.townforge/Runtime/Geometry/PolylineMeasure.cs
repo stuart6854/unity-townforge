@@ -116,6 +116,29 @@ namespace StuMillman.TownForge
 
         public int SegmentCount => math.max(0, _points.Count - 1);
 
+        /// <summary>Station of the point on the line nearest <paramref name="point"/>, and how far away it is.</summary>
+        public float Project(float2 point, out float distance)
+        {
+            float best = float.MaxValue;
+            float station = 0f;
+            for (int i = 0; i + 1 < _points.Count; i++)
+            {
+                float2 a = _points[i];
+                float2 ab = _points[i + 1] - a;
+                float lengthSq = math.lengthsq(ab);
+                float t = lengthSq > 1e-12f ? math.saturate(math.dot(point - a, ab) / lengthSq) : 0f;
+                float d = math.distance(point, a + ab * t);
+                if (d < best)
+                {
+                    best = d;
+                    station = _cumulative[i] + t * math.sqrt(lengthSq);
+                }
+            }
+
+            distance = _points.Count == 1 ? math.distance(point, _points[0]) : best;
+            return station;
+        }
+
         /// <summary>Index i of the segment (points[i - 1], points[i]) holding a distance.</summary>
         private int Segment(float distance)
         {
