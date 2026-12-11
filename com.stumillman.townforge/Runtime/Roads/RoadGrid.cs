@@ -46,6 +46,35 @@ namespace StuMillman.TownForge
             return AxisU * u + AxisV * v;
         }
 
+        /// <summary>Grid coordinates (u, v) of a point on the XZ plane.</summary>
+        public float2 ToGrid(float2 point)
+        {
+            return new float2(math.dot(point, AxisU), math.dot(point, AxisV));
+        }
+
+        /// <summary>
+        /// Block edges along u: the town extent, every road line, then the other extent.
+        /// Only the inner entries are roads.
+        /// </summary>
+        public List<float> GetBlockEdgesU()
+        {
+            return WithExtents(uLines, min.x, max.x);
+        }
+
+        /// <summary>Block edges along v. See <see cref="GetBlockEdgesU"/>.</summary>
+        public List<float> GetBlockEdgesV()
+        {
+            return WithExtents(vLines, min.y, max.y);
+        }
+
+        private static List<float> WithExtents(List<float> lines, float from, float to)
+        {
+            var result = new List<float>(lines.Count + 2) { from };
+            result.AddRange(lines);
+            result.Add(to);
+            return result;
+        }
+
         public void Clear()
         {
             uLines.Clear();

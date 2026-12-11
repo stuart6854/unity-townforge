@@ -25,6 +25,8 @@ namespace StuMillman.TownForge
         [Min(1f)] public float minFrontage = 10f;
         [Min(1f)] public float maxFrontage = 18f;
         [Min(1f)] public float minDepth = 10f;
+        [Tooltip("Lots never reach further than this from their road. Deeper blocks keep an open middle.")]
+        [Min(1f)] public float maxDepth = 24f;
     }
 
     [Serializable]

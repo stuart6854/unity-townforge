@@ -4,6 +4,7 @@ namespace StuMillman.TownForge
 {
     public enum StageId
     {
+        /// <summary>Roads and the blocks between them.</summary>
         Roads = 0,
         Lots = 1,
         Buildings = 2,

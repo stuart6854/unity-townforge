@@ -121,16 +121,25 @@ namespace StuMillman.TownForge
         private static void Build(TownGenerationState state, uint stageSeed, Lot lot, BuildingRecord record, List<PieceDefinition> candidates)
         {
             record.pieces.Clear();
-            float cellSize = state.pieceSet != null ? state.pieceSet.cellSize : 1f;
+            if (lot.outline.Count < 3)
+            {
+                return;
+            }
 
+            float cellSize = state.pieceSet != null ? state.pieceSet.cellSize : 1f;
+            var frame = new LotFrame(lot, state.buildingSettings.frontSetback);
+
+            // Keep only pieces whose footprint fits inside the lot polygon, facing the street.
             var fitting = new List<PieceDefinition>();
+            var positions = new List<float2>();
             float totalWeight = 0f;
             foreach (var piece in candidates)
             {
-                if (piece.footprintCells.x * cellSize <= lot.frontageWidth + 0.01f &&
-                    piece.footprintCells.y * cellSize <= lot.depth + 0.01f)
+                float2 size = new float2(piece.footprintCells.x, piece.footprintCells.y) * cellSize;
+                if (frame.TryPlace(size, out float2 centre))
                 {
                     fitting.Add(piece);
+                    positions.Add(centre);
                     totalWeight += piece.weight;
                 }
             }
@@ -142,39 +151,105 @@ namespace StuMillman.TownForge
 
             var rng = SeedUtil.CreateRng(record.GetSeed(stageSeed));
             float pick = rng.NextFloat(0f, totalWeight);
-            var chosen = fitting[fitting.Count - 1];
-            foreach (var piece in fitting)
+            int chosen = fitting.Count - 1;
+            for (int i = 0; i < fitting.Count; i++)
             {
-                pick -= piece.weight;
+                pick -= fitting[i].weight;
                 if (pick < 0f)
                 {
-                    chosen = piece;
+                    chosen = i;
                     break;
                 }
             }
 
-            int variant = rng.NextInt(0, chosen.variants.Count);
-
-            float3 centre = float3.zero;
-            foreach (var point in lot.outline)
-            {
-                centre += point;
-            }
-
-            centre /= math.max(1, lot.outline.Count);
-
-            // Push the building towards the street, leaving the setback.
-            float pieceDepth = chosen.footprintCells.y * cellSize;
-            float offset = math.max(0f, lot.depth * 0.5f - pieceDepth * 0.5f - state.buildingSettings.frontSetback);
-            float3 front = math.normalizesafe(lot.frontDirection, new float3(0f, 0f, 1f));
+            var chosenPiece = fitting[chosen];
+            int variant = rng.NextInt(0, chosenPiece.variants.Count);
+            float2 position = positions[chosen];
 
             record.pieces.Add(new PiecePlacement
             {
-                piece = chosen,
+                piece = chosenPiece,
                 variantIndex = variant,
-                position = centre + front * offset,
-                rotation = quaternion.LookRotationSafe(front, math.up()),
+                position = new float3(position.x, frame.Height, position.y),
+                rotation = quaternion.LookRotationSafe(new float3(frame.Front.x, 0f, frame.Front.y), math.up()),
             });
+        }
+
+        /// <summary>
+        /// A lot seen from its street: <see cref="Front"/> points to the road, <see cref="Side"/> runs along it.
+        /// Buildings are placed against the front (minus the setback), centred along the lot.
+        /// </summary>
+        private readonly struct LotFrame
+        {
+            private readonly TownArea _area;
+            private readonly float _frontLine;
+            private readonly float _sideCentre;
+            private readonly float _setback;
+
+            public LotFrame(Lot lot, float setback)
+            {
+                var outline = new List<float2>(lot.outline.Count);
+                float height = 0f;
+                foreach (var point in lot.outline)
+                {
+                    outline.Add(point.xz);
+                    height += point.y;
+                }
+
+                float2 front = math.normalizesafe(lot.frontDirection.xz, new float2(0f, 1f));
+                float2 sideAxis = new float2(-front.y, front.x);
+
+                float frontLine = float.MinValue;
+                float sideMin = float.MaxValue;
+                float sideMax = float.MinValue;
+                foreach (var point in outline)
+                {
+                    frontLine = math.max(frontLine, math.dot(point, front));
+                    float side = math.dot(point, sideAxis);
+                    sideMin = math.min(sideMin, side);
+                    sideMax = math.max(sideMax, side);
+                }
+
+                Height = height / lot.outline.Count;
+                Front = front;
+                Side = sideAxis;
+                _area = new TownArea(outline);
+                _setback = setback;
+                _frontLine = frontLine;
+                _sideCentre = (sideMin + sideMax) * 0.5f;
+            }
+
+            public float2 Front { get; }
+            public float2 Side { get; }
+            public float Height { get; }
+
+            /// <summary>Finds the footprint centre (x = width along the street, y = depth); false if it doesn't fit.</summary>
+            public bool TryPlace(float2 size, out float2 centre)
+            {
+                // Against the front first, then step back from the street in case the front is narrow.
+                for (int step = 0; step < 4; step++)
+                {
+                    float frontOffset = _setback + step * size.y * 0.25f;
+                    centre = Side * _sideCentre + Front * (_frontLine - frontOffset - size.y * 0.5f);
+                    float2 halfWidth = Side * (size.x * 0.5f);
+                    float2 halfDepth = Front * (size.y * 0.5f);
+                    var corners = new List<float2>
+                    {
+                        centre - halfWidth - halfDepth,
+                        centre + halfWidth - halfDepth,
+                        centre + halfWidth + halfDepth,
+                        centre - halfWidth + halfDepth,
+                    };
+
+                    if (_area.ContainsPolygon(corners))
+                    {
+                        return true;
+                    }
+                }
+
+                centre = float2.zero;
+                return false;
+            }
         }
     }
 }

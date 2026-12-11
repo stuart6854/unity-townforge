@@ -16,7 +16,19 @@ namespace StuMillman.TownForge
 
         [SerializeField] private TownGenerationState _state;
         [SerializeField] private Material _roadMaterial;
+        [SerializeField] private bool _drawBlockGizmos = true;
         [SerializeField] private bool _drawLotGizmos = true;
+
+        /// <summary>Gizmo colour for a block kind (also used by the editor).</summary>
+        public static Color GetBlockColor(BlockKind kind)
+        {
+            return kind switch
+            {
+                BlockKind.Park => new Color(0.35f, 0.9f, 0.35f),
+                BlockKind.Empty => new Color(0.55f, 0.55f, 0.55f),
+                _ => new Color(1f, 0.6f, 0.2f),
+            };
+        }
 
         public TownGenerationState State
         {
@@ -170,12 +182,25 @@ namespace StuMillman.TownForge
                 }
             }
 
+            if (_drawBlockGizmos)
+            {
+                foreach (var block in _state.blocks)
+                {
+                    Gizmos.color = GetBlockColor(block.kind);
+                    DrawLoop(block.outline, 0.1f);
+                    foreach (var hole in block.holes)
+                    {
+                        DrawLoop(hole.points, 0.1f);
+                    }
+                }
+            }
+
             if (_drawLotGizmos)
             {
                 Gizmos.color = new Color(0.3f, 0.9f, 1f, 0.8f);
                 foreach (var lot in _state.lots)
                 {
-                    DrawLoop(lot.outline);
+                    DrawLoop(lot.outline, 0.15f);
                 }
             }
         }
@@ -188,9 +213,9 @@ namespace StuMillman.TownForge
             }
         }
 
-        private static void DrawLoop(List<float3> points)
+        private static void DrawLoop(List<float3> points, float height)
         {
-            var lift = new Vector3(0f, 0.15f, 0f);
+            var lift = new Vector3(0f, height, 0f);
             for (int i = 0, j = points.Count - 1; i < points.Count; j = i++)
             {
                 Gizmos.DrawLine((Vector3)points[j] + lift, (Vector3)points[i] + lift);

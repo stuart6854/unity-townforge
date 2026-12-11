@@ -3,13 +3,13 @@ namespace StuMillman.TownForge
     /// <summary>The built-in stage implementations.</summary>
     public static class TownForgeStages
     {
-        /// <summary>v1 pipeline: grid roads, grid lots, one piece per lot. No dressing stage yet.</summary>
+        /// <summary>v1 pipeline: grid roads and blocks, polygon lots, one piece per lot. No dressing stage yet.</summary>
         public static IGenerationStage[] CreateDefault()
         {
             return new IGenerationStage[]
             {
-                new GridRoadStage(),
-                new GridLotStage(),
+                new GridRoadStage(new GridBlockBuilder()),
+                new BlockLotStage(),
                 new SimpleBuildingStage(),
             };
         }

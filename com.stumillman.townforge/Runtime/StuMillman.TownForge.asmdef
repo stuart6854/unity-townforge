@@ -2,7 +2,8 @@
     "name": "StuMillman.TownForge",
     "rootNamespace": "StuMillman.TownForge",
     "references": [
-        "Unity.Mathematics"
+        "Unity.Mathematics",
+        "Clipper2Lib"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

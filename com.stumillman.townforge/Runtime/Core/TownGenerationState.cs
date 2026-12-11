@@ -12,8 +12,14 @@ namespace StuMillman.TownForge
     [CreateAssetMenu(menuName = "TownForge/Town Generation State", fileName = "TownGenerationState")]
     public class TownGenerationState : ScriptableObject
     {
-        /// <summary>Bump when the serialized layout changes, so old assets can be migrated.</summary>
-        public int dataVersion = 1;
+        /// <summary>
+        /// Bump when the serialized layout changes, so old assets can be migrated.
+        /// 2: (pre-release) separate Blocks stage between Roads and Lots.
+        /// 3: blocks are part of the Roads stage again; stage order matches version 1.
+        /// </summary>
+        public const int CurrentDataVersion = 3;
+
+        public int dataVersion = CurrentDataVersion;
 
         [Header("Area")]
         [Tooltip("Outline of the town on the XZ plane. Convex or concave.")]
@@ -34,6 +40,9 @@ namespace StuMillman.TownForge
         [Header("Outputs")]
         public StreetGraph streets = new();
         public RoadGrid roadGrid = new();
+        public List<Block> blocks = new();
+        /// <summary>Designer changes to block kinds. Replayed by block ID after the block stage regenerates.</summary>
+        public List<BlockOverride> blockOverrides = new();
         public List<Lot> lots = new();
         /// <summary>Designer edits to lots. Replayed by lot ID after the lot stage regenerates.</summary>
         public List<LotOverride> lotOverrides = new();
@@ -53,6 +62,7 @@ namespace StuMillman.TownForge
 
         private void EnsureStages()
         {
+            Migrate();
             int count = StageIds.Count;
             if (stages == null || stages.Length != count)
             {
@@ -71,6 +81,23 @@ namespace StuMillman.TownForge
             {
                 stages[i] ??= new StageRecord();
             }
+        }
+
+        private void Migrate()
+        {
+            if (dataVersion >= CurrentDataVersion)
+            {
+                return;
+            }
+
+            // Version 1 already has the current stage order. Version 2 had an extra Blocks
+            // record at index 1 (Roads, Blocks, Lots, Buildings, Dressing): drop it.
+            if (dataVersion == 2 && stages != null && stages.Length == 5)
+            {
+                stages = new[] { stages[0], stages[2], stages[3], stages[4] };
+            }
+
+            dataVersion = CurrentDataVersion;
         }
 
         private static StageRecord[] CreateStageRecords()

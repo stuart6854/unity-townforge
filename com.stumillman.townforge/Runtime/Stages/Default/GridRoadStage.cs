@@ -6,21 +6,54 @@ using UnityEngine;
 namespace StuMillman.TownForge
 {
     /// <summary>
-    /// v1 road stage: a (rotatable, jittered) grid of straight roads clipped to the town area.
-    /// Also records the grid in <see cref="TownGenerationState.roadGrid"/> for <see cref="GridLotStage"/>.
+    /// v1 road stage: a (rotatable, jittered) grid of straight roads clipped to the town area,
+    /// followed by the blocks between them (built by an <see cref="IBlockBuilder"/>).
+    /// Also records the grid in <see cref="TownGenerationState.roadGrid"/> for the block builder.
+    /// Block kind edits belong to this stage: they're kept while they still match a block.
     /// </summary>
     public sealed class GridRoadStage : IGenerationStage
     {
         private const float Epsilon = 0.01f;
 
+        private readonly IBlockBuilder _blockBuilder;
+
+        public GridRoadStage(IBlockBuilder blockBuilder = null)
+        {
+            _blockBuilder = blockBuilder ?? new GridBlockBuilder();
+        }
+
         public StageId Id => StageId.Roads;
 
         public void Generate(GenerationContext context)
         {
+            GenerateRoads(context);
+            _blockBuilder.Build(context);
+        }
+
+        public void Clear(TownGenerationState state)
+        {
+            ClearOutputs(state);
+            state.blockOverrides.Clear();
+        }
+
+        public bool HasDesignerEdits(TownGenerationState state)
+        {
+            return state.blockOverrides.Count > 0;
+        }
+
+        private static void ClearOutputs(TownGenerationState state)
+        {
+            state.streets.Clear();
+            state.roadGrid.Clear();
+            state.blocks.Clear();
+        }
+
+        private static void GenerateRoads(GenerationContext context)
+        {
             var state = context.State;
             var settings = state.roadSettings;
             var grid = state.roadGrid;
-            Clear(state);
+            ClearOutputs(state);
 
             var area = TownArea.FromState(state);
             if (!area.IsValid)
@@ -82,12 +115,6 @@ namespace StuMillman.TownForge
             }
 
             builder.AssignNodeKinds();
-        }
-
-        public void Clear(TownGenerationState state)
-        {
-            state.streets.Clear();
-            state.roadGrid.Clear();
         }
 
         private static void BuildLines(ref Unity.Mathematics.Random rng, float min, float max, float spacing, float jitter, List<float> lines)

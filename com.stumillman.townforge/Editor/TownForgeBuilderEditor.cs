@@ -15,6 +15,7 @@ namespace StuMillman.TownForge.Editor
     public class TownForgeBuilderEditor : UnityEditor.Editor
     {
         private int _selectedLotId = -1;
+        private int _selectedBlockId = -1;
         private bool _editAreas;
         private SerializedObject _stateObject;
 
@@ -41,6 +42,8 @@ namespace StuMillman.TownForge.Editor
             DrawSettings(state, generator);
             EditorGUILayout.Space();
             DrawStages(generator);
+            EditorGUILayout.Space();
+            DrawSelectedBlock(state, generator);
             EditorGUILayout.Space();
             DrawSelectedLot(state, generator);
         }
@@ -184,6 +187,40 @@ namespace StuMillman.TownForge.Editor
             }
         }
 
+        private void DrawSelectedBlock(TownGenerationState state, TownGenerator generator)
+        {
+            EditorGUILayout.LabelField("Selected Block", EditorStyles.boldLabel);
+            var block = state.blocks.Find(b => b.id == _selectedBlockId);
+            if (block == null)
+            {
+                EditorGUILayout.LabelField("Click a block marker (circle) in the Scene view to select it.", EditorStyles.miniLabel);
+                return;
+            }
+
+            int roadEdges = block.roadEdges.FindAll(isRoad => isRoad).Count;
+            EditorGUILayout.LabelField("Block", $"#{block.id}   {block.outline.Count} corners, {roadEdges} road edges, {block.holes.Count} holes");
+
+            bool canEdit = generator.GetStatus(StageId.Roads) == StageStatus.Generated;
+            using (new EditorGUI.DisabledScope(!canEdit))
+            {
+                EditorGUI.BeginChangeCheck();
+                var kind = (BlockKind)EditorGUILayout.EnumPopup(new GUIContent("Kind", "Needs the Roads stage generated but not accepted. Only Normal blocks get lots."), block.kind);
+                if (EditorGUI.EndChangeCheck())
+                {
+                    int blockId = block.id;
+                    float2 centroid = block.Centroid;
+                    Apply(() =>
+                    {
+                        Undo.RecordObject(state, "Change block kind");
+                        state.blockOverrides.RemoveAll(edit => edit.blockId == blockId);
+                        state.blockOverrides.Add(new BlockOverride { blockId = blockId, centroid = centroid, kind = kind });
+                        state.blocks.Find(b => b.id == blockId).kind = kind;
+                        generator.MarkStale(StageId.Lots);
+                    });
+                }
+            }
+        }
+
         private void DrawSelectedLot(TownGenerationState state, TownGenerator generator)
         {
             EditorGUILayout.LabelField("Selected Lot", EditorStyles.boldLabel);
@@ -319,7 +356,50 @@ namespace StuMillman.TownForge.Editor
                     }
                 }
 
+                DrawBlockHandles(state);
                 DrawLotHandles(state);
+            }
+        }
+
+        private void DrawBlockHandles(TownGenerationState state)
+        {
+            var up = Quaternion.LookRotation(Vector3.up);
+            foreach (var block in state.blocks)
+            {
+                if (block.outline.Count == 0)
+                {
+                    continue;
+                }
+
+                float2 centroid = block.Centroid;
+                float height = 0f;
+                foreach (var point in block.outline)
+                {
+                    height += point.y;
+                }
+
+                var centre = new Vector3(centroid.x, height / block.outline.Count + 0.3f, centroid.y);
+                float size = HandleUtility.GetHandleSize(centre) * 0.07f;
+                bool selected = block.id == _selectedBlockId;
+
+                Handles.color = selected ? Color.yellow : TownForgeBuilder.GetBlockColor(block.kind);
+                if (Handles.Button(centre, up, size, size * 1.5f, Handles.CircleHandleCap))
+                {
+                    _selectedBlockId = block.id;
+                    Repaint();
+                }
+
+                if (selected)
+                {
+                    var loop = new Vector3[block.outline.Count + 1];
+                    for (int i = 0; i < block.outline.Count; i++)
+                    {
+                        loop[i] = (Vector3)block.outline[i] + new Vector3(0f, 0.3f, 0f);
+                    }
+
+                    loop[^1] = loop[0];
+                    Handles.DrawAAPolyLine(5f, loop);
+                }
             }
         }
 
