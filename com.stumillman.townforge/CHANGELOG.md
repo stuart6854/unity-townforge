@@ -1,6 +1,14 @@
 # Changelog
 
 ## [0.1.0] - Unreleased
+### Added (find usages)
+- Find Usages window (`UsagesWindow`, `UsageFinder`): lists every catalog, dressing kit, road kit and district profile slot that uses a prefab, material or other asset; click one to select it. Open it from Assets > TownForge > Find Usages, GameObject > TownForge > Find Usages (a generated object in the scene looks up its prefab) or Tools > TownForge > Find Usages. Its eyedropper picks an object in the Scene view, outlining the one under the mouse.
+
+### Changed (loose ends)
+- `StackedBuildingProvider.topPlacement`: Above Last Floor (the top is one more storey, as before) or On Last Floor (a roof modelled on a floor's pivot, such as Synty's high-rise roofs, which floated a storey up before).
+- Yard props have a Ground Radius (`DressingProp.groundRadius`): the ground they keep clear of fences, paths and other props. Give trees their trunk's spread so big canopies fit and overhang fences; canopies are still kept mostly off the building, and props stay apart by part of their reach.
+- Driveways keep clear of the side fence (moving in towards the building when a lot is tight), so parked cars no longer clip it.
+
 ### Added (catalog helper)
 - Click the door in a Front Yaw preview to set Door Offset from the mesh under the click (`DoorFinder` ray-casts the prefab's meshes). A click on a closed door slides down to its bottom. When the way out from the door has a drop bigger than a step, it offers a Height Offset that brings the door to the ground (Set Height or Keep).
 - Prefabs with a child named like a door ("Door", "Entrance") are set up automatically when added to a catalog (Front Yaw from the side the door is on, Door Offset, Height Offset); **Find Doors** on the catalog and **Find Door From Child** on each preview redo it.

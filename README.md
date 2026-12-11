@@ -44,7 +44,7 @@ A town mixes styles through **districts**: polygons painted on the state, each p
 - **Building settings**: front set-back, side gap (0 = terraced), and whether to prefer buildings that fill the frontage.
 - **Building providers**, picked per lot by weight:
   - `PremadeBuildingProvider` – whole prefabs from a **Premade Catalog**. Each entry has a front turn (so its door side faces the street), required tags and a weight; the footprint is measured from the prefab's meshes.
-  - `StackedBuildingProvider` – a base, a random number of floors and an optional top that share one pivot (for example Synty's high-rise kit).
+  - `StackedBuildingProvider` – a base, a random number of floors and an optional top that share one pivot (for example Synty's high-rise kit). **Top Placement** says whether the top is one more storey (Above Last Floor) or a roof modelled on a floor's pivot (On Last Floor); use two providers if a kit has both kinds.
 
 To make a catalog, select prefabs in the Project window and use Assets > Create > TownForge > Premade Catalog From Selected Prefabs. Check each entry's **Front Yaw**: packs don't agree on which way a building faces. Click the side the door is on (+Z, +X, -Z, -X); the preview below shows the building from the street, so the door should face you. Then **click the door in the preview**: that sets **Door Offset** (metres right of the footprint centre as seen from the street, and how far the door is set back from the front face) from the mesh under the click, and the red marker moves onto the door. Paths lead there. A click anywhere on a closed door slides down to its bottom; for an open doorway, click its bottom edge. Buildings stand at kerb height, level with the pavement. If the door sits higher than a step with no way down, the click offers a **Height Offset** that sinks the building until the door is at ground level (Set Height, or Keep); you can also type one to sink a plinth or lift a building that sits low.
 
@@ -58,9 +58,13 @@ Each district profile can point to a **Dressing Kit**. Everything it adds sits a
 - **Paths** from each building's front door straight to the pavement, left out when the building stands at the pavement.
 - **Driveways** (by chance) beside the building on the side with more room, with an optional parked prop (forward = towards the street).
 - **Boundaries** – a street fence along lot edges that meet the pavement (with gaps for paths and driveways), and a lot fence between lots and at the back (one per shared edge). Pieces are tiled by their measured length (forward = along the edge).
-- **Yard props** picked by weight, each limited to the front yard, back yard or anywhere, kept clear of the building, the strips and each other.
+- **Yard props** picked by weight, each limited to the front yard, back yard or anywhere, kept clear of the building, the strips and each other. Set a tree's **Ground Radius** to its trunk's spread so a big canopy can overhang fences.
 
 Paths need to know where a building stands and where its door is: built-in providers report both with `BuildingRequest.SetFootprint`; custom providers should do the same. Fence pieces fill each run end to end, overlapping slightly where a run isn't a whole number of pieces.
+
+## Finding where an asset is used
+
+Right-click a prefab or material in the Project window and choose **TownForge > Find Usages**, or right-click a generated building or prop in the Hierarchy and choose the same (it looks up the object's prefab). The window lists every catalog, dressing kit, road kit and district profile slot that uses it, such as `Downtown › providers[1] › basePrefab`; click one to select that asset. You can also open it from Tools > TownForge > Find Usages and drop an object on it, or press its **eyedropper** and click an object in the Scene view (the object under the mouse is outlined; Esc or right-click cancels).
 
 ## Keeping stages up to date
 

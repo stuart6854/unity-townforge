@@ -111,6 +111,7 @@ namespace StuMillman.TownForge
             bool hasBuilding = building != null && building.hasFootprint && building.pieces.Count > 0;
             float2 centre = hasBuilding ? building.footprintCentre : Polygon2D.Centroid(outline);
             float2 size = hasBuilding ? building.footprintSize : float2.zero;
+            var buildingBox = new Box(centre, right, size.x * 0.5f, size.y * 0.5f);
             if (hasBuilding)
             {
                 blockers.Add(new Box(centre, right, size.x * 0.5f + kit.propClearance, size.y * 0.5f + kit.propClearance));
@@ -196,7 +197,10 @@ namespace StuMillman.TownForge
                         break;
                     }
 
-                    float radius = 0.5f * math.max(prop.piece.size.x, prop.piece.size.y);
+                    float radius = prop.GroundRadius;
+                    float reach = prop.Reach;
+                    // Spacing from other props: more than the ground needs, so canopies don't pile up.
+                    float spacing = math.max(radius, reach * CanopySpacing);
                     for (int attempt = 0; attempt < PropAttempts; attempt++)
                     {
                         float u = rng.NextFloat(rightMin, rightMax);
@@ -208,18 +212,31 @@ namespace StuMillman.TownForge
                         }
 
                         float2 p = right * u + front * v;
-                        if (!Polygon2D.Contains(outline, p) || DistanceToEdges(outline, p) < radius + 0.2f || IsBlocked(blockers, p, radius) || IsCrowded(placed, p, radius, kit.propClearance))
+                        if (!Polygon2D.Contains(outline, p) || DistanceToEdges(outline, p) < radius + 0.2f || IsBlocked(blockers, p, radius) || IsCrowded(placed, p, spacing, kit.propClearance)
+                            || (hasBuilding && buildingBox.Distance(p) < reach * CanopyOverBuilding))
                         {
                             continue;
                         }
 
-                        placed.Add(new float3(p, radius));
+                        placed.Add(new float3(p, spacing));
                         record.pieces.Add(prop.piece.Place(new float3(p.x, y, p.y), new float2(math.sin(angle), math.cos(angle))));
                         break;
                     }
                 }
             }
         }
+
+        /// <summary>How much of a prop's reach (canopy) may hang over the building: its centre stays this share of the reach away.</summary>
+        private const float CanopyOverBuilding = 0.75f;
+
+        /// <summary>Props stand at least this share of their reach apart, whatever their ground radius.</summary>
+        private const float CanopySpacing = 0.6f;
+
+        /// <summary>Space kept between a driveway and the lot's side fence.</summary>
+        private const float DrivewayFenceClearance = 0.25f;
+
+        /// <summary>The narrowest gap left between a driveway and the building.</summary>
+        private const float MinDrivewayGap = 0.15f;
 
         private static void TryAddDriveway(DressingKit kit, List<float2> outline, float2 front, float2 right, float2 centre, float2 size,
             float y, ref Random rng, DressingRecord record, List<Box> blockers)
@@ -230,11 +247,21 @@ namespace StuMillman.TownForge
             float roomRight = RayExit(outline, faceCentre, right);
             float roomLeft = RayExit(outline, faceCentre, -right);
             float first = roomRight >= roomLeft ? 1f : -1f;
+            float fenceMargin = (kit.lotFence.IsSet ? kit.lotFence.size.x * 0.5f : 0f) + DrivewayFenceClearance;
 
             for (int attempt = 0; attempt < 2; attempt++)
             {
                 float side = attempt == 0 ? first : -first;
-                float2 face = faceCentre + right * (side * offset);
+                // Keep the driveway's outer edge clear of the side fence, moving it in towards the
+                // building (down to a narrow gap) when the lot is tight.
+                float room = side > 0f ? roomRight : roomLeft;
+                float sideOffset = math.min(offset, room - fenceMargin - width * 0.5f);
+                if (sideOffset < size.x * 0.5f + MinDrivewayGap + width * 0.5f)
+                {
+                    continue;
+                }
+
+                float2 face = faceCentre + right * (side * sideOffset);
                 if (!Polygon2D.Contains(outline, face))
                 {
                     continue;

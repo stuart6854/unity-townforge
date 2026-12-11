@@ -22,6 +22,14 @@ namespace StuMillman.TownForge
         public KitPiece piece = new();
         [Min(0f)] public float weight = 1f;
         public YardZone zone = YardZone.Any;
+        [Tooltip("Ground the prop needs, in metres from its centre, kept clear of fences, paths and other props. 0 = half its measured size. Give trees their trunk's spread so the canopy can overhang fences; the canopy is still kept mostly off the building.")]
+        [Min(0f)] public float groundRadius;
+
+        /// <summary>Half the widest measured side: how far the canopy or body reaches.</summary>
+        public float Reach => 0.5f * Unity.Mathematics.math.max(piece.size.x, piece.size.y);
+
+        /// <summary><see cref="groundRadius"/>, or <see cref="Reach"/> when it is 0.</summary>
+        public float GroundRadius => groundRadius > 0f ? Unity.Mathematics.math.min(groundRadius, Reach) : Reach;
     }
 
     /// <summary>

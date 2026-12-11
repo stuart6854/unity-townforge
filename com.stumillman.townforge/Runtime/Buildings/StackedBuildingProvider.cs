@@ -8,8 +8,18 @@ namespace StuMillman.TownForge
     /// <summary>
     /// A building made of a base, a random number of floors and an optional top, all sharing one
     /// pivot (as in kits where each stack mesh already sits on the base). Floor N is raised by
-    /// N × <see cref="floorPitch"/>; the top goes where the next floor would.
+    /// N × <see cref="floorPitch"/>; the top goes where the next floor would, or on the last floor
+    /// (see <see cref="topPlacement"/>).
     /// </summary>
+    /// <summary>Where a stacked building's top goes.</summary>
+    public enum StackTopPlacement
+    {
+        /// <summary>One more storey: raised a floor pitch above the last floor.</summary>
+        AboveLastFloor,
+        /// <summary>A roof that shares a floor's pivot: at the last floor's height.</summary>
+        OnLastFloor,
+    }
+
     [Serializable]
     public class StackedBuildingProvider : IBuildingProvider, IFootprintSource
     {
@@ -21,9 +31,11 @@ namespace StuMillman.TownForge
         public GameObject basePrefab;
         [Tooltip("One is picked per floor.")]
         public List<GameObject> floorPrefabs = new();
-        [Tooltip("Optional. One is picked for the top, in place of one more floor.")]
+        [Tooltip("Optional. One is picked for the top.")]
         public List<GameObject> topPrefabs = new();
         [Range(0f, 1f)] public float topChance = 1f;
+        [Tooltip("Above Last Floor: the top is one more storey, raised like the next floor. On Last Floor: the top is a roof modelled to share a floor's pivot, so it sits on the last floor (for example Synty's high-rise roofs).")]
+        public StackTopPlacement topPlacement = StackTopPlacement.AboveLastFloor;
 
         [Min(1)] public int minFloors = 2;
         [Min(1)] public int maxFloors = 6;
@@ -120,7 +132,8 @@ namespace StuMillman.TownForge
                 var top = topPrefabs[rng.NextInt(0, topPrefabs.Count)];
                 if (top != null)
                 {
-                    output.Add(frame.Place(top, centre, frontYaw, footprintCentre, heightOffset + floors * floorPitch));
+                    int level = topPlacement == StackTopPlacement.OnLastFloor ? math.max(0, floors - 1) : floors;
+                    output.Add(frame.Place(top, centre, frontYaw, footprintCentre, heightOffset + level * floorPitch));
                 }
             }
 
