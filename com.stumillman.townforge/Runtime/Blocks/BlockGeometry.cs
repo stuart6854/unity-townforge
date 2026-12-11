@@ -81,19 +81,37 @@ namespace StuMillman.TownForge
             return path;
         }
 
-        /// <summary>The block minus its pavement: where lots are cut.</summary>
+        /// <summary>Parts of the block narrower than this behind the pavement are paved over.</summary>
+        public const float MinBuildableWidth = 1f;
+
+        /// <summary>
+        /// The block minus its pavement: where lots are cut. Slivers narrower than
+        /// <see cref="MinBuildableWidth"/> (where a block pinches between two close roads) are left
+        /// out, so they become pavement rather than strips of bare ground.
+        /// </summary>
         public static PathsD Buildable(Block block)
         {
             var area = Area(block);
             var strips = PavementStrips(block);
-            return strips.Count > 0 ? ClipperUtil.Difference(area, strips) : area;
+            if (strips.Count == 0)
+            {
+                return area;
+            }
+
+            var buildable = ClipperUtil.Difference(area, strips);
+            // Opening (shrink then grow) removes the narrow parts; mitred joins keep corners square.
+            // Grow a touch more and intersect, so the outline that survives is exactly the original.
+            float half = MinBuildableWidth * 0.5f;
+            var shrunk = Clipper.InflatePaths(buildable, -half, JoinType.Miter, EndType.Polygon, 4.0, ClipperUtil.Precision);
+            var opened = Clipper.InflatePaths(shrunk, half + 0.02, JoinType.Miter, EndType.Polygon, 4.0, ClipperUtil.Precision);
+            return Clipper.Intersect(buildable, opened, FillRule.NonZero, ClipperUtil.Precision);
         }
 
-        /// <summary>The pavement as polygons, clipped to the block.</summary>
+        /// <summary>The pavement as polygons: the block minus <see cref="Buildable"/>.</summary>
         public static List<PolygonShape> Pavement(Block block)
         {
             var strips = PavementStrips(block);
-            return strips.Count > 0 ? ClipperUtil.Intersect(Area(block), strips) : new List<PolygonShape>();
+            return strips.Count > 0 ? ClipperUtil.DifferenceShapes(Area(block), Buildable(block)) : new List<PolygonShape>();
         }
     }
 }

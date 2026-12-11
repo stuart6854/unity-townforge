@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections.Generic;
 using Unity.Mathematics;
 using UnityEngine;
@@ -30,7 +31,8 @@ namespace StuMillman.TownForge
         private const float AlongsideDot = 0.866f;
         private const float TrimStep = 0.5f;
 
-        public static void Resolve(List<RoadPath> paths, TownArea area, GridRoadSettings settings, IHeightProvider heights, StreetGraph graph)
+        /// <param name="exitSeed">Seeds the pick of generated roads that leave town when <see cref="GridRoadSettings.limitExits"/> is on.</param>
+        public static void Resolve(List<RoadPath> paths, TownArea area, GridRoadSettings settings, IHeightProvider heights, StreetGraph graph, uint exitSeed = 1)
         {
             graph.Clear();
             var runs = new List<Run>();
@@ -60,9 +62,9 @@ namespace StuMillman.TownForge
             }
 
             runs = GiveWayToHandDrawn(runs);
-            SnapEnds(runs);
+            SnapEnds(runs, math.max(0f, settings.cornerRadius));
             FindCrossings(runs);
-            BuildGraph(runs, heights, graph);
+            BuildGraph(runs, heights, graph, settings, exitSeed);
         }
 
         /// <summary>The path as a polyline on the XZ plane: straight segments between knots.</summary>
@@ -257,7 +259,7 @@ namespace StuMillman.TownForge
         }
 
         /// <summary>Runs free road ends on to a road just ahead of them, so they form a T-junction.</summary>
-        private static void SnapEnds(List<Run> runs)
+        private static void SnapEnds(List<Run> runs, float cornerRadius)
         {
             for (int r = 0; r < runs.Count; r++)
             {
@@ -265,12 +267,12 @@ namespace StuMillman.TownForge
                 bool changed = false;
                 if (!run.startCut)
                 {
-                    changed |= SnapEnd(runs, r, true);
+                    changed |= SnapEnd(runs, r, true, cornerRadius);
                 }
 
                 if (!run.endCut)
                 {
-                    changed |= SnapEnd(runs, r, false);
+                    changed |= SnapEnd(runs, r, false, cornerRadius);
                 }
 
                 if (changed)
@@ -280,7 +282,7 @@ namespace StuMillman.TownForge
             }
         }
 
-        private static bool SnapEnd(List<Run> runs, int index, bool atStart)
+        private static bool SnapEnd(List<Run> runs, int index, bool atStart, float cornerRadius)
         {
             var run = runs[index];
             var points = run.points;
@@ -301,7 +303,9 @@ namespace StuMillman.TownForge
                 }
 
                 var other = runs[o];
-                float reach = run.width * 0.5f + other.width;
+                // Up to a road's width short; or, with rounded corners, short by less than twice the
+                // radius (rounding would fuse the kerbs anyway and leave a thin neck of block).
+                float reach = math.max(run.width * 0.5f + other.width, (run.width + other.width) * 0.5f + 2f * cornerRadius + 0.5f);
                 for (int s = 0; s + 1 < other.points.Count; s++)
                 {
                     if (RayHit(end, direction, other.points[s], other.points[s + 1], out float distance) && distance <= reach && distance < best)
@@ -417,7 +421,7 @@ namespace StuMillman.TownForge
             }
         }
 
-        private static void BuildGraph(List<Run> runs, IHeightProvider heights, StreetGraph graph)
+        private static void BuildGraph(List<Run> runs, IHeightProvider heights, StreetGraph graph, GridRoadSettings settings, uint exitSeed)
         {
             var crossingNodes = new Dictionary<int, Node>();
             var nodes = new List<Node>();
@@ -490,17 +494,373 @@ namespace StuMillman.TownForge
             }
 
             MergeCloseNodes(nodes, edges);
+            MergeJunctionClusters(edges, math.max(0f, settings.cornerRadius));
+            LimitArms(edges, math.max(3, settings.maxJunctionArms));
+            if (settings.limitExits)
+            {
+                LimitExits(edges, math.max(0, settings.maxExits), exitSeed);
+            }
+
             RemoveDegenerateEdges(edges);
             Publish(edges, heights, graph);
+        }
+
+        /// <summary>
+        /// Keeps <paramref name="maxExits"/> of the generated roads that run out of town, spread round
+        /// the edge, and cuts the others back to their last junction inside. Hand-drawn exits stay.
+        /// </summary>
+        private static void LimitExits(List<Edge> edges, int maxExits, uint seed)
+        {
+            var edgesAt = new Dictionary<Node, List<Edge>>();
+            foreach (var edge in edges)
+            {
+                AddAt(edgesAt, edge.from, edge);
+                AddAt(edgesAt, edge.to, edge);
+            }
+
+            // Generated exits, in a fixed order: by edge id.
+            var exits = new List<(Node node, Edge edge)>();
+            foreach (var edge in edges)
+            {
+                if (RoadLayout.IsHandDrawn(edge.pathId))
+                {
+                    continue;
+                }
+
+                foreach (var node in new[] { edge.from, edge.to })
+                {
+                    if (node.boundary && edgesAt[node].Count == 1)
+                    {
+                        exits.Add((node, edge));
+                    }
+                }
+            }
+
+            if (exits.Count <= maxExits)
+            {
+                return;
+            }
+
+            // Spread round the edge: aim at evenly spaced angles round the exits' centre, from a random start.
+            float2 centre = float2.zero;
+            foreach (var exit in exits)
+            {
+                centre += exit.node.point;
+            }
+
+            centre /= exits.Count;
+            var angles = new float[exits.Count];
+            for (int i = 0; i < exits.Count; i++)
+            {
+                float2 offset = exits[i].node.point - centre;
+                angles[i] = math.atan2(offset.y, offset.x);
+            }
+
+            var rng = SeedUtil.CreateRng(seed);
+            float start = rng.NextFloat(-math.PI, math.PI);
+            var keep = new bool[exits.Count];
+            for (int k = 0; k < maxExits; k++)
+            {
+                float target = start + k * 2f * math.PI / maxExits;
+                int best = -1;
+                float bestGap = float.MaxValue;
+                for (int i = 0; i < exits.Count; i++)
+                {
+                    if (keep[i])
+                    {
+                        continue;
+                    }
+
+                    float gap = math.abs(math.atan2(math.sin(angles[i] - target), math.cos(angles[i] - target)));
+                    if (gap < bestGap)
+                    {
+                        bestGap = gap;
+                        best = i;
+                    }
+                }
+
+                keep[best] = true;
+            }
+
+            var removed = new HashSet<Edge>();
+            for (int i = 0; i < exits.Count; i++)
+            {
+                if (keep[i])
+                {
+                    continue;
+                }
+
+                // Walk back from the edge of town through bends until a junction (or the road's other end).
+                var node = exits[i].node;
+                var edge = exits[i].edge;
+                while (edge != null && removed.Add(edge))
+                {
+                    edgesAt[edge.from].Remove(edge);
+                    edgesAt[edge.to].Remove(edge);
+                    var next = edge.from == node ? edge.to : edge.from;
+                    var rest = edgesAt[next];
+                    edge = !next.boundary && rest.Count == 1 && !RoadLayout.IsHandDrawn(rest[0].pathId) ? rest[0] : null;
+                    node = next;
+                }
+            }
+
+            edges.RemoveAll(removed.Contains);
+        }
+
+        /// <summary>
+        /// Merges junctions closer together than the widest road at them plus twice the corner radius,
+        /// where a grid road is involved (a hand-drawn road passing near a grid junction), so they
+        /// become one junction. The junction on the most hand-drawn roads keeps its place, so
+        /// hand-drawn roads stay as drawn; the stretches of road between the merged junctions go.
+        /// </summary>
+        private static void MergeJunctionClusters(List<Edge> edges, float cornerRadius)
+        {
+            var edgesAt = new Dictionary<Node, List<Edge>>();
+            var order = new List<Node>();
+            foreach (var edge in edges)
+            {
+                foreach (var node in new[] { edge.from, edge.to })
+                {
+                    if (!edgesAt.ContainsKey(node))
+                    {
+                        order.Add(node);
+                    }
+
+                    AddAt(edgesAt, node, edge);
+                }
+            }
+
+            var junctions = order.FindAll(node => !node.boundary && edgesAt[node].Count >= 3);
+            var parent = new int[junctions.Count];
+            for (int i = 0; i < parent.Length; i++)
+            {
+                parent[i] = i;
+            }
+
+            int Find(int i)
+            {
+                while (parent[i] != i)
+                {
+                    parent[i] = parent[parent[i]];
+                    i = parent[i];
+                }
+
+                return i;
+            }
+
+            float Widest(Node node) => edgesAt[node].Max(edge => edge.width);
+            bool HasGrid(Node node) => edgesAt[node].Exists(edge => !RoadLayout.IsHandDrawn(edge.pathId));
+            int HandCount(Node node) => edgesAt[node].Count(edge => RoadLayout.IsHandDrawn(edge.pathId));
+
+            bool any = false;
+            for (int i = 0; i < junctions.Count; i++)
+            {
+                for (int j = i + 1; j < junctions.Count; j++)
+                {
+                    var a = junctions[i];
+                    var b = junctions[j];
+                    float reach = math.max(Widest(a), Widest(b)) + 2f * cornerRadius;
+                    if ((HasGrid(a) || HasGrid(b)) && math.distancesq(a.point, b.point) < reach * reach)
+                    {
+                        parent[Find(j)] = Find(i);
+                        any = true;
+                    }
+                }
+            }
+
+            if (!any)
+            {
+                return;
+            }
+
+            var groups = new Dictionary<int, List<Node>>();
+            for (int i = 0; i < junctions.Count; i++)
+            {
+                int root = Find(i);
+                if (!groups.TryGetValue(root, out var group))
+                {
+                    group = new List<Node>();
+                    groups.Add(root, group);
+                }
+
+                group.Add(junctions[i]);
+            }
+
+            var inCluster = new HashSet<Node>();
+            foreach (var group in groups.Values)
+            {
+                if (group.Count < 2)
+                {
+                    continue;
+                }
+
+                // Most hand-drawn roads, then most roads, then first found.
+                var keep = group[0];
+                foreach (var node in group)
+                {
+                    int hand = HandCount(node) - HandCount(keep);
+                    if (hand > 0 || (hand == 0 && edgesAt[node].Count > edgesAt[keep].Count))
+                    {
+                        keep = node;
+                    }
+                }
+
+                foreach (var node in group)
+                {
+                    node.mergedInto = node == keep ? null : keep;
+                    inCluster.Add(node);
+                }
+            }
+
+            // Edges between junctions of one cluster collapse: drop them. The rest now meet at the kept junction.
+            edges.RemoveAll(edge => inCluster.Contains(edge.from) && inCluster.Contains(edge.to) && edge.from.Resolved == edge.to.Resolved);
+            foreach (var edge in edges)
+            {
+                edge.from = edge.from.Resolved;
+                edge.to = edge.to.Resolved;
+                edge.points[0] = edge.from.point;
+                edge.points[^1] = edge.to.point;
+            }
+        }
+
+        /// <summary>
+        /// Junctions with more than <paramref name="maxArms"/> roads drop grid roads (never hand-drawn
+        /// ones), the one at the sharpest angle to a neighbour first, each back to its next junction.
+        /// Grid roads left ending inside town are cut back the same way.
+        /// </summary>
+        private static void LimitArms(List<Edge> edges, int maxArms)
+        {
+            var edgesAt = new Dictionary<Node, List<Edge>>();
+            var order = new List<Node>();
+            foreach (var edge in edges)
+            {
+                foreach (var node in new[] { edge.from, edge.to })
+                {
+                    if (!edgesAt.ContainsKey(node))
+                    {
+                        order.Add(node);
+                    }
+
+                    AddAt(edgesAt, node, edge);
+                }
+            }
+
+            var removed = new HashSet<Edge>();
+            foreach (var node in order)
+            {
+                var arms = edgesAt[node];
+                while (!node.boundary && arms.Count > maxArms)
+                {
+                    Edge drop = null;
+                    float sharpest = float.MaxValue;
+                    foreach (var arm in arms)
+                    {
+                        if (RoadLayout.IsHandDrawn(arm.pathId) || arm.from == arm.to)
+                        {
+                            continue;
+                        }
+
+                        float angle = SmallestAngle(node, arm, arms);
+                        if (angle < sharpest - 1e-4f || (angle < sharpest + 1e-4f && drop != null && arm.id < drop.id))
+                        {
+                            sharpest = angle;
+                            drop = arm;
+                        }
+                    }
+
+                    if (drop == null)
+                    {
+                        break; // only hand-drawn roads left to drop
+                    }
+
+                    // Remove it back to the next junction, through bends.
+                    var from = node;
+                    var edge = drop;
+                    while (edge != null && removed.Add(edge))
+                    {
+                        edgesAt[edge.from].Remove(edge);
+                        edgesAt[edge.to].Remove(edge);
+                        var next = edge.from == from ? edge.to : edge.from;
+                        var rest = edgesAt[next];
+                        edge = !next.boundary && rest.Count == 1 && !RoadLayout.IsHandDrawn(rest[0].pathId) ? rest[0] : null;
+                        from = next;
+                    }
+                }
+            }
+
+            // Grid roads only end inside town where they gave way to a hand-drawn road: rather than
+            // leave a dead-end stub beside it, cut them back to their last junction too.
+            foreach (var node in order)
+            {
+                var arms = edgesAt[node];
+                if (!node.boundary && arms.Count == 1 && !RoadLayout.IsHandDrawn(arms[0].pathId))
+                {
+                    var from = node;
+                    var edge = arms[0];
+                    while (edge != null && removed.Add(edge))
+                    {
+                        edgesAt[edge.from].Remove(edge);
+                        edgesAt[edge.to].Remove(edge);
+                        var next = edge.from == from ? edge.to : edge.from;
+                        var rest = edgesAt[next];
+                        edge = !next.boundary && rest.Count == 1 && !RoadLayout.IsHandDrawn(rest[0].pathId) ? rest[0] : null;
+                        from = next;
+                    }
+                }
+            }
+
+            edges.RemoveAll(removed.Contains);
+        }
+
+        /// <summary>The smallest angle between an arm at a node and any other arm there.</summary>
+        private static float SmallestAngle(Node node, Edge arm, List<Edge> arms)
+        {
+            float2 direction = ArmDirection(node, arm);
+            float smallest = float.MaxValue;
+            foreach (var other in arms)
+            {
+                if (other != arm)
+                {
+                    float dot = math.clamp(math.dot(direction, ArmDirection(node, other)), -1f, 1f);
+                    smallest = math.min(smallest, math.acos(dot));
+                }
+            }
+
+            return smallest;
+        }
+
+        private static float2 ArmDirection(Node node, Edge edge)
+        {
+            var points = edge.points;
+            return edge.from == node
+                ? math.normalizesafe(points[1] - points[0])
+                : math.normalizesafe(points[^2] - points[^1]);
+        }
+
+        private static void AddAt(Dictionary<Node, List<Edge>> edgesAt, Node node, Edge edge)
+        {
+            if (!edgesAt.TryGetValue(node, out var list))
+            {
+                list = new List<Edge>();
+                edgesAt[node] = list;
+            }
+
+            list.Add(edge);
         }
 
         /// <summary>Merges junctions and road ends closer than half the widest road at them. Boundary exits stay put.</summary>
         private static void MergeCloseNodes(List<Node> nodes, List<Edge> edges)
         {
+            var handRoads = new Dictionary<Node, int>();
             foreach (var edge in edges)
             {
                 edge.from.reach = math.max(edge.from.reach, edge.width * 0.5f);
                 edge.to.reach = math.max(edge.to.reach, edge.width * 0.5f);
+                int hand = RoadLayout.IsHandDrawn(edge.pathId) ? 1 : 0;
+                handRoads.TryGetValue(edge.from, out int from);
+                handRoads[edge.from] = from + hand;
+                handRoads.TryGetValue(edge.to, out int to);
+                handRoads[edge.to] = to + hand;
             }
 
             var live = nodes.FindAll(node => !node.boundary && node.reach > 0f);
@@ -560,12 +920,23 @@ namespace StuMillman.TownForge
                     continue;
                 }
 
-                // Junctions win over plain road ends; average in a fixed order.
+                // Junctions win over plain road ends, and those on the most hand-drawn roads win
+                // (so hand-drawn roads stay as drawn); average the winners in a fixed order.
                 var points = new List<float2>();
                 bool hasCrossing = group.Exists(node => node.crossing);
+                int mostHand = 0;
                 foreach (var node in group)
                 {
                     if (node.crossing || !hasCrossing)
+                    {
+                        mostHand = math.max(mostHand, handRoads.TryGetValue(node, out int hand) ? hand : 0);
+                    }
+                }
+
+                foreach (var node in group)
+                {
+                    int hand = handRoads.TryGetValue(node, out int count) ? count : 0;
+                    if ((node.crossing || !hasCrossing) && hand == mostHand)
                     {
                         points.Add(node.point);
                     }

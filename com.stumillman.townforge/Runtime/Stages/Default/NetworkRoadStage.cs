@@ -39,9 +39,12 @@ namespace StuMillman.TownForge
                 source.Collect(context, paths);
             }
 
-            RoadResolver.Resolve(paths, area, state.roadSettings, context.Heights, state.streets);
+            RoadResolver.Resolve(paths, area, state.roadSettings, context.Heights, state.streets, SeedUtil.Derive(context.Seed, ExitStream));
             _blockBuilder.Build(context);
         }
+
+        /// <summary>RNG stream for picking which generated roads leave town (the grid uses stream 0).</summary>
+        private const int ExitStream = 1;
 
         public void Clear(TownGenerationState state)
         {

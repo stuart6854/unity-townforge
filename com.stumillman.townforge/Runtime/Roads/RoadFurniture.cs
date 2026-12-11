@@ -54,6 +54,24 @@ namespace StuMillman.TownForge
                 AddEdge(edgesAt, edge.toNode, edge);
             }
 
+            // How far along each arm its kerbs clear the junction, at both ends of every edge.
+            float radius = math.max(0f, state.roadSettings.cornerRadius);
+            var trims = new Dictionary<(int node, int edge), float>();
+            var arms = new Dictionary<(int node, int edge), PolylineMeasure>();
+            foreach (var pair in edgesAt)
+            {
+                var list = pair.Value;
+                foreach (var edge in list)
+                {
+                    arms[(pair.Key, edge.id)] = Arm(nodes, edge, pair.Key);
+                }
+
+                foreach (var edge in list)
+                {
+                    trims[(pair.Key, edge.id)] = list.Count < 3 ? 0f : Trim(pair.Key, edge, list, arms, radius);
+                }
+            }
+
             var piece = kit.crossing;
             foreach (var node in state.streets.nodes)
             {
@@ -62,26 +80,18 @@ namespace StuMillman.TownForge
                     continue; // only real junctions get crossings
                 }
 
-                float widest = 0f;
                 foreach (var edge in edges)
                 {
-                    widest = math.max(widest, edge.width);
-                }
-
-                foreach (var edge in edges)
-                {
-                    // The centreline away from this junction.
-                    var points = edge.points.Count >= 2 ? edge.Points2D() : new List<float2> { EndPosition(nodes, edge.fromNode), EndPosition(nodes, edge.toNode) };
-                    if (edge.fromNode != node.id)
+                    var line = arms[(node.id, edge.id)];
+                    int otherNode = edge.fromNode == node.id ? edge.toNode : edge.fromNode;
+                    float otherTrim = otherNode == node.id ? 0f : trims.TryGetValue((otherNode, edge.id), out float t) ? t : 0f;
+                    float distance = trims[(node.id, edge.id)] + kit.crossingGap + piece.size.y * 0.5f;
+                    float far = distance + piece.size.y * 0.5f;
+                    // Crossings come from both ends only when the other end is a junction too.
+                    bool otherJunction = edgesAt.TryGetValue(otherNode, out var otherEdges) && otherEdges.Count >= 3;
+                    if (line.Length < 1e-3f || (otherJunction && far > line.Length * 0.5f) || far > line.Length - otherTrim)
                     {
-                        points.Reverse();
-                    }
-
-                    var line = new PolylineMeasure(points);
-                    float distance = widest * 0.5f + kit.crossingGap + piece.size.y * 0.5f;
-                    if (line.Length < 1e-3f || distance + piece.size.y * 0.5f > line.Length * 0.5f)
-                    {
-                        continue; // too short: the crossings from both ends would meet
+                        continue; // too short: inside the next junction, or the crossings from both ends would meet
                     }
 
                     float2 forward = line.DirectionAt(distance);
@@ -97,6 +107,86 @@ namespace StuMillman.TownForge
                     }
                 }
             }
+        }
+
+        /// <summary>The edge's centreline running away from <paramref name="nodeId"/>.</summary>
+        private static PolylineMeasure Arm(Dictionary<int, StreetNode> nodes, StreetEdge edge, int nodeId)
+        {
+            var points = edge.points.Count >= 2 ? edge.Points2D() : new List<float2> { EndPosition(nodes, edge.fromNode), EndPosition(nodes, edge.toNode) };
+            if (edge.fromNode != nodeId)
+            {
+                points.Reverse();
+            }
+
+            return new PolylineMeasure(points);
+        }
+
+        /// <summary>
+        /// Distance along an arm from the junction to where both its kerbs have left the junction:
+        /// for the neighbouring arm on each side, the point where the two kerbs meet, plus the
+        /// length of the rounded corner there.
+        /// </summary>
+        private static float Trim(int nodeId, StreetEdge edge, List<StreetEdge> edges, Dictionary<(int, int), PolylineMeasure> arms, float radius)
+        {
+            var arm = arms[(nodeId, edge.id)];
+            float2 direction = arm.DirectionAt(0f);
+            float angleLeft = float.MaxValue, angleRight = float.MaxValue;
+            float halfLeft = 0f, halfRight = 0f;
+            foreach (var other in edges)
+            {
+                if (other == edge)
+                {
+                    continue;
+                }
+
+                float2 otherDirection = arms[(nodeId, other.id)].DirectionAt(0f);
+                // Angle from this arm to the other, anticlockwise (0..2π).
+                float angle = math.atan2(Polygon2D.Cross(direction, otherDirection), math.dot(direction, otherDirection));
+                if (angle < 0f)
+                {
+                    angle += 2f * math.PI;
+                }
+
+                if (angle < angleLeft)
+                {
+                    angleLeft = angle;
+                    halfLeft = other.width * 0.5f;
+                }
+
+                float clockwise = 2f * math.PI - angle;
+                if (clockwise < angleRight)
+                {
+                    angleRight = clockwise;
+                    halfRight = other.width * 0.5f;
+                }
+            }
+
+            // The junction's disc (half the widest road) can bulge past a narrower arm's kerbs.
+            float half = edge.width * 0.5f;
+            float disc = 0f;
+            foreach (var other in edges)
+            {
+                disc = math.max(disc, other.width * 0.5f);
+            }
+
+            float clearDisc = math.sqrt(math.max(0f, disc * disc - half * half));
+            return math.max(clearDisc, math.max(KerbsMeet(half, halfLeft, angleLeft, radius), KerbsMeet(half, halfRight, angleRight, radius)));
+        }
+
+        /// <summary>
+        /// Along an arm of half width <paramref name="half"/>, where its kerb meets the kerb of a
+        /// neighbouring arm of half width <paramref name="otherHalf"/> at <paramref name="angle"/> to it,
+        /// plus a rounded corner's tangent length. 0 when the roads run on nearly straight.
+        /// </summary>
+        private static float KerbsMeet(float half, float otherHalf, float angle, float radius)
+        {
+            if (angle > math.PI * 0.95f || angle < 1e-3f)
+            {
+                return 0f;
+            }
+
+            float meet = (otherHalf + half * math.cos(angle)) / math.sin(angle);
+            return math.max(0f, meet) + radius / math.tan(angle * 0.5f);
         }
 
         private static float2 EndPosition(Dictionary<int, StreetNode> nodes, int id)

@@ -44,6 +44,15 @@ namespace StuMillman.TownForge
         [Tooltip("Rotation of the road grid around Y.")]
         public float yawDegrees;
 
+        [Tooltip("Most roads meeting at a junction where a hand-drawn road crosses the grid. Junctions closer together than a road width plus twice the corner radius are merged first; then grid roads (never hand-drawn ones) are dropped back to their next junction, the sharpest angle first.")]
+        [Min(3)] public int maxJunctionArms = 4;
+
+        [Tooltip("Limit how many generated roads run out of town. Off: every grid road does. Hand-drawn roads always go where they are drawn.")]
+        public bool limitExits;
+
+        [Tooltip("With Limit Exits: how many generated roads leave town, spread round the edge (picked with the roads seed). The others stop at their last junction inside.")]
+        [Min(0)] public int maxExits = 4;
+
         /// <summary>Kerb-to-kerb width of a road class.</summary>
         public float ClassWidth(RoadClass roadClass)
         {

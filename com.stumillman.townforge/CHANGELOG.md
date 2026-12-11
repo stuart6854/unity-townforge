@@ -1,6 +1,21 @@
 # Changelog
 
 ## [0.1.0] - Unreleased
+### Added (v2 roads, junction limit)
+- Road settings: **Max Junction Arms** (default 4). Where a hand-drawn road passes through or near a grid junction, junctions closer together than the widest road plus twice the corner radius merge into one, at the junction on the hand-drawn road; a junction still over the limit drops grid roads (never hand-drawn ones), sharpest angle first, each back to its next junction.
+- Grid roads that give way to a hand-drawn road are cut back to their last junction instead of ending in a dead-end stub beside it.
+
+### Changed
+- Merging very close junctions keeps the one on a hand-drawn road where it is (it used to average them, nudging the hand-drawn road).
+
+### Added (v2 roads, exits)
+- Road settings: **Limit Exits** and **Max Exits**. With the limit on, only that many generated roads run out of town, spread round the edge (picked with the roads seed); the others stop at their last junction inside, so edge blocks reach the town boundary. Hand-drawn roads always leave town where they are drawn. Off by default.
+
+### Fixed (v2 roads, junctions)
+- Crossings stand where the arm's kerbs have left the junction, worked out from the angle and width of the neighbouring arms and the corner radius, so they no longer sit inside acute or clustered junctions. Arms too short between two junctions get none; an arm running out of town gets one even when short.
+- A road end that stops less than twice the corner radius short of another road now joins it, instead of rounding into a thin neck of block.
+- Parts of a block narrower than a metre behind the pavement are paved over (`BlockGeometry.MinBuildableWidth`), so no slivers of ground show where a block pinches.
+
 ### Added (v2 roads, step 4: dressing and road furniture on any road)
 - Fences tile along polylines (`LotDressingStage.TilePolyline`): each piece sits at the middle of its span facing along its chord, so runs carry on round bends and rounded corners; vertices sharper than about 20 degrees start a new run.
 - Street fences run along each lot's street sides, and lot fences use the lot's edge kinds (side or back) instead of guessing from directions. Lots from before v2 step 3 fall back to the old tests.

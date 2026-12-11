@@ -138,26 +138,20 @@ namespace StuMillman.TownForge.Tests
             var state = town.State;
             var carriageway = RoadGeometry.Build(state.streets, TownArea.FromState(state), state.roadSettings.cornerRadius).Carriageway;
 
-            var junctions = new List<(float2 at, float radius)>();
-            foreach (var node in state.streets.nodes)
-            {
-                var edges = state.streets.edges.Where(e => e.fromNode == node.id || e.toNode == node.id).ToList();
-                if (edges.Count >= 3)
-                {
-                    junctions.Add((node.position.xz, edges.Max(e => e.width) * 0.5f));
-                }
-            }
-
             var crossings = town.BuildFurniture().Where(p => p.prefab == town.Roads.crossing.prefab).ToList();
             Assert.That(crossings, Is.Not.Empty);
+            var ribbons = state.streets.edges.Select(e => (line: new PolylineMeasure(e.Points2D()), half: e.width * 0.5f)).ToList();
             foreach (var crossing in crossings)
             {
                 float2 at = crossing.position.xz;
                 Assert.That(ClipperUtil.Contains(carriageway, at), Is.True, $"crossing at {at} is off the road");
-                foreach (var (centre, radius) in junctions)
+                // Ribbons with square ends: the next piece of the same road ends at the junction node.
+                int roads = ribbons.Count(r =>
                 {
-                    Assert.That(math.distance(at, centre), Is.GreaterThan(radius), $"crossing at {at} is inside the junction at {centre}");
-                }
+                    float station = r.line.Project(at, out float distance);
+                    return distance < r.half + 0.05f && station > 0.01f && station < r.line.Length - 0.01f;
+                });
+                Assert.That(roads, Is.EqualTo(1), $"crossing at {at} is where roads overlap (in a junction)");
             }
         }
 
@@ -180,6 +174,72 @@ namespace StuMillman.TownForge.Tests
             {
                 Assert.That(actual.Min(p => math.distance(p, prop)), Is.LessThan(3f), $"no prop at the rounded corner near {prop}");
             }
+        }
+
+        [Test]
+        public void NarrowNecksOfABlockArePaved()
+        {
+            // A side road stopping just short of a main road: the block pinches between them.
+            using var town = new TestTown();
+            town.State.roadSettings.generator = RoadGenerator.None;
+            AddRoad(town, RoadClass.Main, new float2(-110f, 0f), new float2(110f, 0f));
+            float main = town.State.roadSettings.ClassWidth(RoadClass.Main);
+            float side = town.State.roadSettings.ClassWidth(RoadClass.Secondary);
+            // Kerbs 4.4 m apart with 2.2 m pavements: too far to snap, and only 0.0 m left between the pavements.
+            town.State.roadSettings.pavementWidth = 2.2f;
+            float gap = 4.4f;
+            Assert.That(gap + main * 0.5f + side * 0.5f, Is.GreaterThan(side * 0.5f + main), "the test road must not snap");
+            AddRoad(town, RoadClass.Secondary, new float2(20f, 80f), new float2(20f, main * 0.5f + gap + side * 0.5f));
+            town.GenerateAll(StageId.Lots);
+
+            // Either side of the dead end, between its pavement and the main road's, is a wedge
+            // about 0.25 m wide: paved over, not left as ground.
+            foreach (float x in new[] { 18.8f, 21.2f })
+            {
+                float2 wedge = new float2(x, main * 0.5f + 2.3f);
+                foreach (var block in town.State.blocks)
+                {
+                    Assert.That(ClipperUtil.Contains(BlockGeometry.Buildable(block), wedge), Is.False, $"ground showing at {wedge} in block {block.id}");
+                }
+            }
+
+            foreach (var block in town.State.blocks)
+            {
+                var buildable = BlockGeometry.Buildable(block);
+
+                double covered = Clipper.Area(buildable) + BlockGeometry.Pavement(block).Sum(shape => Clipper.Area(ClipperUtil.ToPaths(shape)));
+                Assert.That(covered, Is.EqualTo(Clipper.Area(BlockGeometry.Area(block))).Within(0.05), $"block {block.id}: pavement and buildable ground don't cover it");
+            }
+
+            NetworkChecks.AssertLotsFit(town.State);
+        }
+
+        [Test]
+        public void RoadsStoppingWithinTwoCornerRadiiJoin()
+        {
+            using var town = new TestTown();
+            town.State.roadSettings.generator = RoadGenerator.None;
+            town.State.roadSettings.cornerRadius = 5f;
+            AddRoad(town, RoadClass.Main, new float2(-110f, 0f), new float2(110f, 0f));
+            float main = town.State.roadSettings.ClassWidth(RoadClass.Main);
+            float side = town.State.roadSettings.ClassWidth(RoadClass.Secondary);
+            // Kerbs 8 m apart: rounding 5 m corners would fuse them.
+            AddRoad(town, RoadClass.Secondary, new float2(20f, 80f), new float2(20f, main * 0.5f + 8f + side * 0.5f));
+            town.GenerateAll(StageId.Roads);
+
+            Assert.That(town.State.streets.nodes.Count(n => n.kind == NodeKind.DeadEnd), Is.EqualTo(0), "the side road should reach the main road");
+            NetworkChecks.AssertAll(town.State);
+        }
+
+        private static RoadPath AddRoad(TestTown town, RoadClass roadClass, params float2[] points)
+        {
+            var path = town.State.roadLayout.AddPath(roadClass);
+            foreach (var point in points)
+            {
+                path.knots.Add(new RoadKnot(point));
+            }
+
+            return path;
         }
 
         private static void AssertCovers(List<float> centres, float start, float end, float tolerance = 0.01f)
