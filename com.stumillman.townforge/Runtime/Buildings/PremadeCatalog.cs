@@ -11,7 +11,7 @@ namespace StuMillman.TownForge
     {
         public GameObject prefab;
 
-        [Tooltip("Turn (degrees around Y) that makes the prefab's front (door side) face +Z.")]
+        [FrontYaw(nameof(prefab))]
         public float frontYaw;
 
         [Tooltip("The lot must have all of these tags (district tags, or 'corner').")]

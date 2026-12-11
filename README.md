@@ -46,7 +46,7 @@ A town mixes styles through **districts**: polygons painted on the state, each p
   - `PremadeBuildingProvider` – whole prefabs from a **Premade Catalog**. Each entry has a front turn (so its door side faces the street), required tags and a weight; the footprint is measured from the prefab's meshes.
   - `StackedBuildingProvider` – a base, a random number of floors and an optional top that share one pivot (for example Synty's high-rise kit).
 
-To make a catalog, select prefabs in the Project window and use Assets > Create > TownForge > Premade Catalog From Selected Prefabs. Check each entry's **Front Yaw**: packs don't agree on which way a building faces.
+To make a catalog, select prefabs in the Project window and use Assets > Create > TownForge > Premade Catalog From Selected Prefabs. Check each entry's **Front Yaw**: packs don't agree on which way a building faces. Click the side the door is on (+Z, +X, -Z, -X); the preview below shows the building from the street, so the door should face you.
 
 ## Quick start
 

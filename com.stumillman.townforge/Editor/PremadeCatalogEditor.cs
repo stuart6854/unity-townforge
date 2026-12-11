@@ -13,7 +13,7 @@ namespace StuMillman.TownForge.Editor
         {
             var catalog = (PremadeCatalog)target;
             EditorGUILayout.HelpBox(
-                "Each prefab's front (door side) must face +Z after Front Yaw. Footprints are measured from the meshes; turn off Auto Measure to set one by hand.",
+                "Set each entry's Front Yaw to the side its door is on; the preview shows it from the street. Footprints are measured from the meshes; turn off Auto Measure to set one by hand.",
                 MessageType.None);
 
             using (new EditorGUILayout.HorizontalScope())

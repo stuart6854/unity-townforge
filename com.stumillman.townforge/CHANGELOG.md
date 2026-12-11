@@ -1,6 +1,9 @@
 # Changelog
 
 ## [0.1.0] - Unreleased
+### Added (front picker)
+- Front Yaw fields on premade entries and stacked providers draw door-side buttons (+Z, +X, -Z, -X) and a street-view preview of the prefab (`FrontYawAttribute`, `FrontYawDrawer`).
+
 ### Added (road kit)
 - Generated road meshes replace the placeholder road cubes: the road surface (town area minus blocks) and raised pavements with kerb faces, triangulated with Clipper2, with world-space UVs and optional mesh colliders.
 - `GridRoadSettings.pavementWidth`; blocks record it, and lots are cut from the block minus its pavement (`BlockGeometry`).

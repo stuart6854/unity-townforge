@@ -28,7 +28,7 @@ namespace StuMillman.TownForge
         [Min(1)] public int minFloors = 2;
         [Min(1)] public int maxFloors = 6;
 
-        [Tooltip("Turn (degrees around Y) that makes the front face +Z. Applies to every piece.")]
+        [FrontYaw(nameof(basePrefab)), Tooltip("Applies to every piece.")]
         public float frontYaw;
 
         [Tooltip("Measure the footprint (from the base) and the floor pitch when the prefabs or turn change.")]
