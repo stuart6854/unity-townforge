@@ -32,10 +32,16 @@ namespace StuMillman.TownForge
     [Serializable]
     public class BuildingSettings
     {
-        [Tooltip("Only pieces with this tag are used as buildings. Empty uses every piece.")]
-        public string requiredTag = "building";
-
-        [Tooltip("Gap between the lot front and the building front.")]
+        [Tooltip("Gap between the lot front and the building front. 0 builds right up to the pavement.")]
         [Min(0f)] public float frontSetback = 1f;
+
+        [Tooltip("Smallest gap kept to each side of the lot. 0 lets buildings sit wall-to-wall (terraced).")]
+        [Min(0f)] public float sideGap = 1f;
+
+        [Tooltip("Prefer buildings that fill most of the lot's width (terraced streets).")]
+        public bool fillFrontage;
+
+        [Tooltip("With Fill Frontage: buildings at least this fraction of the lot width are preferred.")]
+        [Range(0.3f, 1f)] public float fillRatio = 0.75f;
     }
 }

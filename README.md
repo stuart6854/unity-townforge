@@ -15,18 +15,32 @@ Generation runs in designer-controlled stages. Each stage has its own seed and i
 
 1. **Bounds** – a polygon (convex or concave) plus optional ignore areas (holes).
 2. **Roads** – street graph and road pieces, plus the blocks between roads (polygons clipped to the town area, may have holes). Re-rollable. Each block can be set to Normal, Park or Empty before accepting.
-3. **Lots** – Normal blocks are split into polygon lots along their roads. Lots can be edited or deleted.
-4. **Buildings** – modular assembly per lot. Re-roll all, or individual lots.
+3. **Lots** – Normal blocks are split into polygon lots along their roads, using the lot settings of the block's district. Lots can be edited or deleted.
+4. **Buildings** – one building per lot from the district's building providers (premade prefabs, stacked high-rises). Re-roll all, or individual lots.
 5. **Dressing** – props and details.
 
 All stage output, seeds and designer overrides are stored in a `TownGenerationState` asset, so a layout can always be regenerated.
 
+## Districts and styles
+
+A town mixes styles through **districts**: polygons painted on the state, each pointing to a **District Profile**. Blocks outside every district use the state's default profile. A profile holds:
+
+- **Tags** added to every lot (for example `suburb`, `downtown`). Lots touching two crossing roads also get `corner`.
+- **Lot settings**: frontage and depth ranges.
+- **Building settings**: front set-back, side gap (0 = terraced), and whether to prefer buildings that fill the frontage.
+- **Building providers**, picked per lot by weight:
+  - `PremadeBuildingProvider` – whole prefabs from a **Premade Catalog**. Each entry has a front turn (so its door side faces the street), required tags and a weight; the footprint is measured from the prefab's meshes.
+  - `StackedBuildingProvider` – a base, a random number of floors and an optional top that share one pivot (for example Synty's high-rise kit).
+
+To make a catalog, select prefabs in the Project window and use Assets > Create > TownForge > Premade Catalog From Selected Prefabs. Check each entry's **Front Yaw**: packs don't agree on which way a building faces.
+
 ## Quick start
 
-1. Tools > TownForge > Create Greybox Sample (creates `Assets/TownForge Greybox`).
+1. Tools > TownForge > Create Greybox Sample (creates `Assets/TownForge Greybox`: buildings, a catalog, Suburb and Downtown profiles, and a state with one Downtown district).
 2. Add a **Town Forge Builder** component to a GameObject. Assign `Greybox Town` as its state and `Materials/Road` as its road material.
 3. In its Inspector, run each stage in order: Generate (or Re-roll), then Accept.
-4. Click a block marker (circle) in the Scene view to change its kind, or a lot marker (square) to delete the lot or lock/re-roll its building.
+4. Click a block marker (circle) in the Scene view to change its kind, or a lot marker (square) to see its district and tags, delete it, or lock/re-roll its building.
+5. Turn on **Edit Areas In Scene** to move the points of the bounds, ignore areas and districts. **Add District** adds a new one.
 
 ## Third-party
 

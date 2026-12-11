@@ -23,6 +23,10 @@ namespace StuMillman.TownForge
         public float frontageWidth;
         /// <summary>Distance from the front to the back.</summary>
         public float depth;
+        /// <summary>Index into <see cref="TownGenerationState.districts"/>, or -1 for the default profile.</summary>
+        public int districtIndex = -1;
+        /// <summary>The district profile's tags, plus "corner" when the lot also touches a crossing road.</summary>
+        public List<string> tags = new();
 
         /// <summary>Centre of the outline on the XZ plane.</summary>
         public float2 Centroid

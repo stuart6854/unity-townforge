@@ -66,7 +66,7 @@ namespace StuMillman.TownForge.Editor
             EditorGUILayout.LabelField("Town", EditorStyles.boldLabel);
 
             EditorGUI.BeginChangeCheck();
-            _editAreas = EditorGUILayout.Toggle(new GUIContent("Edit Areas In Scene", "Show handles to move the bounds and ignore-area points."), _editAreas);
+            _editAreas = EditorGUILayout.Toggle(new GUIContent("Edit Areas In Scene", "Show handles to move the points of the bounds, ignore areas and districts."), _editAreas);
             if (EditorGUI.EndChangeCheck())
             {
                 SceneView.RepaintAll();
@@ -77,15 +77,30 @@ namespace StuMillman.TownForge.Editor
                 generator.MarkStale(StageId.Roads);
             }
 
-            if (DrawProperties("lotSettings"))
+            if (DrawProperties("defaultProfile", "districts"))
             {
                 generator.MarkStale(StageId.Lots);
             }
 
-            if (DrawProperties("pieceSet", "buildingSettings"))
+            if (GUILayout.Button(new GUIContent("Add District", "Adds an 80 x 80 m district at the centre of the bounds. Move its points with Edit Areas In Scene.")))
             {
-                generator.MarkStale(StageId.Buildings);
+                Undo.RecordObject(state, "Add district");
+                var district = new District { name = $"District {state.districts.Count + 1}", profile = state.defaultProfile };
+                float2 centre = state.bounds != null && state.bounds.points.Count > 0 ? Polygon2D.Centroid(state.bounds.points) : float2.zero;
+                for (int i = 0; i < district.area.points.Count; i++)
+                {
+                    district.area.points[i] += centre;
+                }
+
+                state.districts.Add(district);
+                generator.MarkStale(StageId.Lots);
+                _editAreas = true;
+                EditorUtility.SetDirty(state);
+                _stateObject.Update();
+                SceneView.RepaintAll();
             }
+
+            EditorGUILayout.HelpBox("Changes inside a profile or catalog asset don't mark stages stale: regenerate Lots or Buildings to see them.", MessageType.None);
         }
 
         private bool DrawProperties(params string[] names)
@@ -232,6 +247,10 @@ namespace StuMillman.TownForge.Editor
             }
 
             EditorGUILayout.LabelField("Lot", $"#{lot.id}   {lot.frontageWidth:0.#} x {lot.depth:0.#} m");
+            string districtName = lot.districtIndex >= 0 && lot.districtIndex < state.districts.Count ? state.districts[lot.districtIndex].name : "(default)";
+            var profile = state.GetProfile(lot.districtIndex);
+            EditorGUILayout.LabelField("District", $"{districtName}   profile: {(profile != null ? profile.name : "none")}");
+            EditorGUILayout.LabelField("Tags", lot.tags.Count > 0 ? string.Join(", ", lot.tags) : "-");
 
             bool canEditLots = generator.GetStatus(StageId.Lots) == StageStatus.Generated && generator.CanGenerate(StageId.Lots);
             using (new EditorGUI.DisabledScope(!canEditLots))
@@ -276,7 +295,7 @@ namespace StuMillman.TownForge.Editor
                     Apply(() =>
                     {
                         Undo.RecordObject(state, "Re-roll building");
-                        new SimpleBuildingStage().RerollLot(state, lotId);
+                        new LotBuildingStage().RerollLot(state, lotId);
                     });
                 }
             }
@@ -352,6 +371,22 @@ namespace StuMillman.TownForge.Editor
                     if (changed)
                     {
                         CreateGenerator(state).MarkStale(StageId.Roads);
+                        Repaint();
+                    }
+
+                    bool districtsChanged = false;
+                    for (int i = 0; i < state.districts.Count; i++)
+                    {
+                        var district = state.districts[i];
+                        if (district?.area != null)
+                        {
+                            districtsChanged |= EditPolygon(state, district.area.points, DistrictUtil.GetColor(i));
+                        }
+                    }
+
+                    if (districtsChanged)
+                    {
+                        CreateGenerator(state).MarkStale(StageId.Lots);
                         Repaint();
                     }
                 }

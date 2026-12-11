@@ -18,6 +18,7 @@ namespace StuMillman.TownForge
         [SerializeField] private Material _roadMaterial;
         [SerializeField] private bool _drawBlockGizmos = true;
         [SerializeField] private bool _drawLotGizmos = true;
+        [SerializeField] private bool _drawDistrictGizmos = true;
 
         /// <summary>Gizmo colour for a block kind (also used by the editor).</summary>
         public static Color GetBlockColor(BlockKind kind)
@@ -114,13 +115,7 @@ namespace StuMillman.TownForge
             {
                 foreach (var placement in record.pieces)
                 {
-                    var piece = placement.piece;
-                    if (piece == null || placement.variantIndex < 0 || placement.variantIndex >= piece.variants.Count)
-                    {
-                        continue;
-                    }
-
-                    var prefab = piece.variants[placement.variantIndex];
+                    var prefab = placement.prefab;
                     if (prefab == null)
                     {
                         continue;
@@ -182,6 +177,19 @@ namespace StuMillman.TownForge
                 }
             }
 
+            if (_drawDistrictGizmos)
+            {
+                for (int i = 0; i < _state.districts.Count; i++)
+                {
+                    var district = _state.districts[i];
+                    if (district?.area != null)
+                    {
+                        Gizmos.color = DistrictUtil.GetColor(i);
+                        DrawPolygon(district.area.points, 0.2f);
+                    }
+                }
+            }
+
             if (_drawBlockGizmos)
             {
                 foreach (var block in _state.blocks)
@@ -205,11 +213,11 @@ namespace StuMillman.TownForge
             }
         }
 
-        private static void DrawPolygon(List<float2> points)
+        private static void DrawPolygon(List<float2> points, float height = 0.1f)
         {
             for (int i = 0, j = points.Count - 1; i < points.Count; j = i++)
             {
-                Gizmos.DrawLine(new Vector3(points[j].x, 0.1f, points[j].y), new Vector3(points[i].x, 0.1f, points[i].y));
+                Gizmos.DrawLine(new Vector3(points[j].x, height, points[j].y), new Vector3(points[i].x, height, points[i].y));
             }
         }
 

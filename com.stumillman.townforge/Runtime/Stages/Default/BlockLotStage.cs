@@ -10,11 +10,18 @@ namespace StuMillman.TownForge
     /// Lots are cut at right angles to the road, then clipped to what is left of the block,
     /// so lots at corners, boundaries and holes come out as polygons. Edges are filled
     /// longest first; each lot is removed from the block before the next one is cut.
+    /// Each block uses the lot settings of the district under its centre, and its lots get that
+    /// district's tags (plus "corner" where a lot also touches a crossing road).
     /// Designer overrides are re-applied afterwards.
     /// </summary>
     public sealed class BlockLotStage : IGenerationStage
     {
         private const int MaxLotsPerBlock = 1024;
+        private const float OnEdgeTolerance = 0.05f;
+        private const float ParallelDot = 0.7f;
+
+        /// <summary>Tag added to lots that touch two roads that cross.</summary>
+        public const string CornerTag = "corner";
 
         public StageId Id => StageId.Lots;
 
@@ -27,18 +34,11 @@ namespace StuMillman.TownForge
         public void Generate(GenerationContext context)
         {
             var state = context.State;
-            var settings = state.lotSettings;
             state.lots.Clear();
-
-            // [Min] only applies in the Inspector; clamp here so code-set values can't stall the loops.
-            var limits = new Limits
+            if (state.defaultProfile == null)
             {
-                minFrontage = math.max(1f, settings.minFrontage),
-                minDepth = math.max(1f, settings.minDepth),
-            };
-            limits.maxFrontage = math.max(limits.minFrontage, settings.maxFrontage);
-            limits.maxDepth = math.max(limits.minDepth, settings.maxDepth);
-            limits.minArea = 0.5f * limits.minFrontage * limits.minDepth;
+                Debug.LogWarning("TownForge: no default district profile; blocks outside every district use built-in lot settings and get no buildings.");
+            }
 
             foreach (var block in state.blocks)
             {
@@ -53,7 +53,15 @@ namespace StuMillman.TownForge
                     continue;
                 }
 
-                SplitBlock(context, block, limits);
+                int district = DistrictUtil.Find(state.districts, block.Centroid);
+                var profile = state.GetProfile(district);
+                var target = new Target
+                {
+                    districtIndex = district,
+                    tags = profile != null ? profile.tags : null,
+                    limits = Limits.From(profile != null ? profile.lots : null),
+                };
+                SplitBlock(context, block, target);
             }
 
             ApplyOverrides(state);
@@ -76,8 +84,9 @@ namespace StuMillman.TownForge
             return state.lotOverrides.Count > 0;
         }
 
-        private static void SplitBlock(GenerationContext context, Block block, Limits limits)
+        private static void SplitBlock(GenerationContext context, Block block, Target target)
         {
+            var limits = target.limits;
             var outline = new List<float2>(block.outline.Count);
             foreach (var point in block.outline)
             {
@@ -167,9 +176,69 @@ namespace StuMillman.TownForge
                     }
 
                     region = ClipperUtil.Difference(region, new PathsD { ClipperUtil.ToPath(piece.outer) });
-                    context.State.lots.Add(CreateLot(id, block.id, piece.outer, along, width, depth, context.Heights));
+                    var lot = CreateLot(id, block.id, piece.outer, along, width, depth, context.Heights);
+                    lot.districtIndex = target.districtIndex;
+                    if (target.tags != null)
+                    {
+                        foreach (var tag in target.tags)
+                        {
+                            if (!string.IsNullOrEmpty(tag) && !lot.tags.Contains(tag))
+                            {
+                                lot.tags.Add(tag);
+                            }
+                        }
+                    }
+
+                    if (TouchesCrossingRoad(piece.outer, outline, block.roadEdges, along) && !lot.tags.Contains(CornerTag))
+                    {
+                        lot.tags.Add(CornerTag);
+                    }
+
+                    context.State.lots.Add(lot);
                 }
             }
+        }
+
+        /// <summary>True when an edge of the lot lies along a road edge of the block that isn't parallel to its frontage.</summary>
+        private static bool TouchesCrossingRoad(List<float2> lot, List<float2> block, List<bool> roadEdges, float2 along)
+        {
+            for (int k = 0; k < block.Count && k < roadEdges.Count; k++)
+            {
+                if (!roadEdges[k])
+                {
+                    continue;
+                }
+
+                float2 c = block[k];
+                float2 d = block[(k + 1) % block.Count];
+                float2 direction = math.normalizesafe(d - c);
+                if (math.abs(math.dot(direction, along)) > ParallelDot)
+                {
+                    continue; // the frontage road, or the one behind
+                }
+
+                for (int i = 0; i < lot.Count; i++)
+                {
+                    float2 p = lot[i];
+                    float2 q = lot[(i + 1) % lot.Count];
+                    if (math.distancesq(p, q) > 0.25f &&
+                        DistanceToSegment(p, c, d) < OnEdgeTolerance &&
+                        DistanceToSegment(q, c, d) < OnEdgeTolerance)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static float DistanceToSegment(float2 point, float2 a, float2 b)
+        {
+            float2 ab = b - a;
+            float lengthSq = math.lengthsq(ab);
+            float t = lengthSq > 0f ? math.saturate(math.dot(point - a, ab) / lengthSq) : 0f;
+            return math.distance(point, a + ab * t);
         }
 
         private static float EdgeLength(List<float2> outline, int edge)
@@ -259,6 +328,28 @@ namespace StuMillman.TownForge
         private struct Limits
         {
             public float minFrontage, maxFrontage, minDepth, maxDepth, minArea;
+
+            /// <summary>[Min] only applies in the Inspector; clamp here so code-set values can't stall the loops.</summary>
+            public static Limits From(LotSettings settings)
+            {
+                settings ??= new LotSettings();
+                var limits = new Limits
+                {
+                    minFrontage = math.max(1f, settings.minFrontage),
+                    minDepth = math.max(1f, settings.minDepth),
+                };
+                limits.maxFrontage = math.max(limits.minFrontage, settings.maxFrontage);
+                limits.maxDepth = math.max(limits.minDepth, settings.maxDepth);
+                limits.minArea = 0.5f * limits.minFrontage * limits.minDepth;
+                return limits;
+            }
+        }
+
+        private struct Target
+        {
+            public int districtIndex;
+            public List<string> tags;
+            public Limits limits;
         }
     }
 }

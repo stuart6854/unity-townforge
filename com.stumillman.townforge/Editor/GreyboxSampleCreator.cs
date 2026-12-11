@@ -7,9 +7,9 @@ using UnityEngine;
 namespace StuMillman.TownForge.Editor
 {
     /// <summary>
-    /// Creates placeholder building pieces (boxes with a roof and a door on the front),
-    /// a piece set and a state asset, so the pipeline can be tried without any art.
-    /// Running it again updates the same assets.
+    /// Creates placeholder buildings (boxes with a roof and a door on the front), a catalog,
+    /// a suburb and a downtown profile, and a state asset, so the pipeline can be tried
+    /// without any art. Running it again updates the same assets.
     /// </summary>
     public static class GreyboxSampleCreator
     {
@@ -23,7 +23,9 @@ namespace StuMillman.TownForge.Editor
             EnsureFolder(Folder);
             EnsureFolder(Folder + "/Materials");
             EnsureFolder(Folder + "/Prefabs");
-            EnsureFolder(Folder + "/Pieces");
+            // Left over from older versions of this sample.
+            AssetDatabase.DeleteAsset(Folder + "/Pieces");
+            AssetDatabase.DeleteAsset(Folder + "/Greybox Piece Set.asset");
 
             CreateMaterial("Road", new Color(0.22f, 0.22f, 0.24f));
             var roof = CreateMaterial("Roof", new Color(0.36f, 0.3f, 0.3f));
@@ -35,47 +37,64 @@ namespace StuMillman.TownForge.Editor
                 CreateMaterial("Body_Cool", new Color(0.58f, 0.66f, 0.74f)),
             };
 
-            // name, width cells (along street), depth cells, height, weight
-            var specs = new (string name, int width, int depth, float height, float weight)[]
+            // name, width cells (along street), depth cells, height, weight, district tag
+            var specs = new (string name, int width, int depth, float height, float weight, string tag)[]
             {
-                ("House", 2, 2, 5f, 3f),
-                ("WideHouse", 3, 2, 6f, 2f),
-                ("Shop", 3, 3, 8f, 1.5f),
-                ("Block", 4, 4, 14f, 1f),
-                ("Tower", 2, 3, 22f, 0.4f),
+                ("House", 2, 2, 5f, 3f, "suburb"),
+                ("WideHouse", 3, 2, 6f, 2f, "suburb"),
+                ("Shop", 3, 3, 8f, 1.5f, "downtown"),
+                ("Block", 4, 4, 14f, 1f, "downtown"),
+                ("Tower", 2, 3, 22f, 0.4f, "downtown"),
             };
 
-            var pieceSet = LoadOrCreate<PieceSet>(Folder + "/Greybox Piece Set.asset");
-            pieceSet.cellSize = CellSize;
-            pieceSet.pieces.Clear();
-
+            var catalog = LoadOrCreate<PremadeCatalog>(Folder + "/Greybox Catalog.asset");
+            catalog.entries.Clear();
             foreach (var spec in specs)
             {
-                var piece = LoadOrCreate<PieceDefinition>($"{Folder}/Pieces/{spec.name}.asset");
-                piece.variants.Clear();
                 for (int v = 0; v < bodies.Length; v++)
                 {
-                    piece.variants.Add(CreateBuildingPrefab($"{spec.name}_{v}", spec.width, spec.depth, spec.height, bodies[v], roof, door));
+                    var entry = new PremadeEntry
+                    {
+                        prefab = CreateBuildingPrefab($"{spec.name}_{v}", spec.width, spec.depth, spec.height, bodies[v], roof, door),
+                        requiredTags = new List<string> { spec.tag },
+                        weight = spec.weight,
+                    };
+                    entry.Measure(true);
+                    catalog.entries.Add(entry);
                 }
-
-                piece.footprintCells = new int2(spec.width, spec.depth);
-                piece.tags = new List<string> { "building" };
-                piece.weight = spec.weight;
-                piece.sockets.Clear();
-                EditorUtility.SetDirty(piece);
-                pieceSet.pieces.Add(piece);
             }
 
-            EditorUtility.SetDirty(pieceSet);
+            EditorUtility.SetDirty(catalog);
+
+            var suburb = CreateProfile("Greybox Suburb", "suburb", catalog, new LotSettings(), new BuildingSettings { frontSetback = 3f, sideGap = 1.5f });
+            var downtown = CreateProfile("Greybox Downtown", "downtown", catalog,
+                new LotSettings { minFrontage = 9f, maxFrontage = 16f, minDepth = 10f, maxDepth = 18f },
+                new BuildingSettings { frontSetback = 0f, sideGap = 0f, fillFrontage = true });
 
             var state = LoadOrCreate<TownGenerationState>(Folder + "/Greybox Town.asset");
-            state.pieceSet = pieceSet;
+            state.defaultProfile = suburb;
+            if (state.districts.Count == 0)
+            {
+                state.districts.Add(new District { name = "Downtown", profile = downtown, area = AreaPolygon.Rectangle(new float2(90f, 70f)) });
+            }
+
             EditorUtility.SetDirty(state);
 
             AssetDatabase.SaveAssets();
             Selection.activeObject = state;
             EditorGUIUtility.PingObject(state);
             Debug.Log($"TownForge: greybox sample created in {Folder}. Assign 'Greybox Town' to a Town Forge Builder, and 'Road' as its road material.");
+        }
+
+        private static DistrictProfile CreateProfile(string name, string tag, PremadeCatalog catalog, LotSettings lots, BuildingSettings buildings)
+        {
+            var profile = LoadOrCreate<DistrictProfile>($"{Folder}/{name}.asset");
+            profile.tags = new List<string> { tag };
+            profile.lots = lots;
+            profile.buildings = buildings;
+            profile.providers = new List<IBuildingProvider> { new PremadeBuildingProvider { catalog = catalog } };
+            EditorUtility.SetDirty(profile);
+            return profile;
         }
 
         private static GameObject CreateBuildingPrefab(string name, int widthCells, int depthCells, float height, Material body, Material roof, Material door)

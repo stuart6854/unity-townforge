@@ -16,8 +16,9 @@ namespace StuMillman.TownForge
         /// Bump when the serialized layout changes, so old assets can be migrated.
         /// 2: (pre-release) separate Blocks stage between Roads and Lots.
         /// 3: blocks are part of the Roads stage again; stage order matches version 1.
+        /// 4: districts and profiles replace the piece set and the state's lot and building settings.
         /// </summary>
-        public const int CurrentDataVersion = 3;
+        public const int CurrentDataVersion = 4;
 
         public int dataVersion = CurrentDataVersion;
 
@@ -27,11 +28,14 @@ namespace StuMillman.TownForge
         [Tooltip("Areas inside the bounds where nothing is generated.")]
         public List<AreaPolygon> ignoreAreas = new();
 
-        [Header("Settings")]
-        public PieceSet pieceSet;
+        [Header("Roads")]
         public GridRoadSettings roadSettings = new();
-        public LotSettings lotSettings = new();
-        public BuildingSettings buildingSettings = new();
+
+        [Header("Districts")]
+        [Tooltip("Style used for blocks outside every district.")]
+        public DistrictProfile defaultProfile;
+        [Tooltip("Painted areas with their own style. Each block uses the district under its centre.")]
+        public List<District> districts = new();
 
         [Header("Stages (indexed by StageId)")]
         [SerializeField]
@@ -53,6 +57,17 @@ namespace StuMillman.TownForge
         {
             EnsureStages();
             return stages[(int)id];
+        }
+
+        /// <summary>Profile for a district index (-1 = outside every district). Falls back to the default profile.</summary>
+        public DistrictProfile GetProfile(int districtIndex)
+        {
+            if (districtIndex >= 0 && districtIndex < districts.Count && districts[districtIndex]?.profile != null)
+            {
+                return districts[districtIndex].profile;
+            }
+
+            return defaultProfile;
         }
 
         private void OnValidate()
@@ -95,6 +110,23 @@ namespace StuMillman.TownForge
             if (dataVersion == 2 && stages != null && stages.Length == 5)
             {
                 stages = new[] { stages[0], stages[2], stages[3], stages[4] };
+            }
+
+            // Version 4: lot and building settings moved into district profiles, and placements
+            // store prefabs. Old buildings can't be read, and old lots used other settings.
+            if (dataVersion < 4)
+            {
+                buildings.Clear();
+                if (stages != null)
+                {
+                    for (int i = (int)StageId.Lots; i < stages.Length; i++)
+                    {
+                        if (stages[i] != null && stages[i].status != StageStatus.Empty)
+                        {
+                            stages[i].status = StageStatus.Stale;
+                        }
+                    }
+                }
             }
 
             dataVersion = CurrentDataVersion;
