@@ -125,7 +125,9 @@ namespace StuMillman.TownForge
             width = rng.NextFloat(limits.minFrontage, limits.maxFrontage);
             if (remaining - width < limits.minFrontage)
             {
-                width = remaining; // absorb the remainder
+                // The rest would be too narrow for a lot of its own. Take all of it if that stays
+                // within the max, otherwise split it into two equal lots (each at least the min).
+                width = remaining <= limits.maxFrontage || remaining < 2f * limits.minFrontage ? remaining : remaining * 0.5f;
             }
 
             return true;

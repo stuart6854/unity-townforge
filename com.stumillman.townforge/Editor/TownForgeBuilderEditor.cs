@@ -275,6 +275,12 @@ namespace StuMillman.TownForge.Editor
                 }
             }
 
+            DrawLotBuilding(state, generator, lot);
+            DrawLotDressing(state, generator, lot);
+        }
+
+        private void DrawLotBuilding(TownGenerationState state, TownGenerator generator, Lot lot)
+        {
             var record = state.buildings.Find(b => b.lotId == lot.id);
             if (record == null)
             {
@@ -307,12 +313,47 @@ namespace StuMillman.TownForge.Editor
             }
         }
 
+        private void DrawLotDressing(TownGenerationState state, TownGenerator generator, Lot lot)
+        {
+            var record = state.dressing.Find(d => d.lotId == lot.id);
+            if (record == null)
+            {
+                return;
+            }
+
+            EditorGUILayout.Space(4f);
+            EditorGUI.BeginChangeCheck();
+            bool locked = EditorGUILayout.Toggle(new GUIContent("Lock Dressing", "Locked lots keep their paths and props when the stage regenerates."), record.locked);
+            if (EditorGUI.EndChangeCheck())
+            {
+                Undo.RecordObject(state, locked ? "Lock dressing" : "Unlock dressing");
+                record.locked = locked;
+                EditorUtility.SetDirty(state);
+            }
+
+            EditorGUILayout.LabelField("Dressing", $"{record.strips.Count} paths, {record.pieces.Count + record.boundaryPieces.Count} props   re-rolls: {record.rerollCount}");
+
+            bool canReroll = generator.GetStatus(StageId.Dressing) == StageStatus.Generated && !record.locked;
+            using (new EditorGUI.DisabledScope(!canReroll))
+            {
+                if (GUILayout.Button(new GUIContent("Re-roll Dressing", "Paths, driveway and yard props. Needs the Dressing stage generated but not accepted.")))
+                {
+                    int lotId = lot.id;
+                    Apply(() =>
+                    {
+                        Undo.RecordObject(state, "Re-roll dressing");
+                        new LotDressingStage().RerollLot(state, lotId);
+                    });
+                }
+            }
+        }
+
         private void RunGenerate(TownGenerator generator, StageId id, bool includeStageEdits, Action action)
         {
             if (generator.WouldDiscardDesignerEdits(id, includeStageEdits) &&
                 !EditorUtility.DisplayDialog(
                     "TownForge",
-                    $"Regenerating {id} may discard designer edits (deleted or edited lots, re-rolled or locked buildings). Continue?",
+                    $"Regenerating {id} may discard designer edits (deleted or edited lots, re-rolled or locked buildings or dressing). Continue?",
                     "Continue",
                     "Cancel"))
             {

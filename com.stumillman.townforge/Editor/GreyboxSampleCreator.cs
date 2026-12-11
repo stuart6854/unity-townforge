@@ -32,6 +32,12 @@ namespace StuMillman.TownForge.Editor
             var kerbMaterial = CreateMaterial("Kerb", new Color(0.78f, 0.78f, 0.76f));
             var markingMaterial = CreateMaterial("Marking", new Color(0.95f, 0.95f, 0.92f));
             var lampMaterial = CreateMaterial("Lamp", new Color(0.15f, 0.17f, 0.2f));
+            var grassMaterial = CreateMaterial("Grass", new Color(0.36f, 0.5f, 0.3f));
+            var pathMaterial = CreateMaterial("Path", new Color(0.72f, 0.68f, 0.6f));
+            var drivewayMaterial = CreateMaterial("Driveway", new Color(0.4f, 0.4f, 0.42f));
+            var woodMaterial = CreateMaterial("Wood", new Color(0.55f, 0.42f, 0.3f));
+            var leafMaterial = CreateMaterial("Leaves", new Color(0.25f, 0.42f, 0.22f));
+            var carMaterial = CreateMaterial("Car", new Color(0.6f, 0.15f, 0.15f));
             var roof = CreateMaterial("Roof", new Color(0.36f, 0.3f, 0.3f));
             var door = CreateMaterial("Door", new Color(0.9f, 0.55f, 0.15f));
             var bodies = new[]
@@ -74,6 +80,35 @@ namespace StuMillman.TownForge.Editor
             var downtown = CreateProfile("Greybox Downtown", "downtown", catalog, new TerracedLotStrategy(),
                 new LotSettings { minFrontage = 9f, maxFrontage = 16f, minDepth = 10f, maxDepth = 18f },
                 new BuildingSettings { frontSetback = 0f, sideGap = 0f, fillFrontage = true });
+
+            var tree = new DressingProp { piece = Piece(CreateTreePrefab(woodMaterial, leafMaterial)), weight = 2f };
+            var bin = new DressingProp { piece = Piece(CreateBoxPrefab("Bin", new Vector3(0.7f, 1.1f, 0.7f), lampMaterial)), zone = YardZone.Back };
+            var shed = new DressingProp { piece = Piece(CreateBoxPrefab("Shed", new Vector3(2.4f, 2.2f, 2f), woodMaterial)), weight = 0.5f, zone = YardZone.Back };
+
+            var suburbDressing = LoadOrCreate<DressingKit>(Folder + "/Greybox Suburb Dressing.asset");
+            suburbDressing.lotMaterial = grassMaterial;
+            suburbDressing.pathMaterial = pathMaterial;
+            suburbDressing.drivewayMaterial = drivewayMaterial;
+            suburbDressing.drivewayProps = new List<DressingProp> { new() { piece = Piece(CreateCarPrefab(carMaterial, lampMaterial)) } };
+            suburbDressing.streetFence = Piece(CreateFencePrefab("Picket Fence", 0.8f, woodMaterial));
+            suburbDressing.lotFence = Piece(CreateFencePrefab("Fence", 1.6f, woodMaterial));
+            suburbDressing.yardProps = new List<DressingProp> { tree, bin, shed };
+            suburbDressing.minYardProps = 1;
+            suburbDressing.maxYardProps = 4;
+            EditorUtility.SetDirty(suburbDressing);
+            suburb.dressing = suburbDressing;
+            EditorUtility.SetDirty(suburb);
+
+            var downtownDressing = LoadOrCreate<DressingKit>(Folder + "/Greybox Downtown Dressing.asset");
+            downtownDressing.lotMaterial = pavementMaterial;
+            downtownDressing.pathMaterial = null;
+            downtownDressing.drivewayChance = 0f;
+            downtownDressing.yardProps = new List<DressingProp> { new() { piece = bin.piece, zone = YardZone.Back } };
+            downtownDressing.minYardProps = 0;
+            downtownDressing.maxYardProps = 2;
+            EditorUtility.SetDirty(downtownDressing);
+            downtown.dressing = downtownDressing;
+            EditorUtility.SetDirty(downtown);
 
             var roadKit = LoadOrCreate<RoadKit>(Folder + "/Greybox Road Kit.asset");
             roadKit.roadMaterial = roadMaterial;
@@ -127,6 +162,47 @@ namespace StuMillman.TownForge.Editor
             var prefab = PrefabUtility.SaveAsPrefabAsset(root, $"{Folder}/Prefabs/{name}.prefab");
             Object.DestroyImmediate(root);
             return prefab;
+        }
+
+        private static KitPiece Piece(GameObject prefab)
+        {
+            var piece = new KitPiece { prefab = prefab };
+            piece.Measure(true);
+            return piece;
+        }
+
+        /// <summary>A 2 m fence panel; forward (+Z) runs along the fence line.</summary>
+        private static GameObject CreateFencePrefab(string name, float height, Material material)
+        {
+            var root = new GameObject(name);
+            AddCube(root.transform, "Post", new Vector3(0f, height * 0.5f, -0.95f), new Vector3(0.1f, height, 0.1f), material);
+            AddCube(root.transform, "Rail Top", new Vector3(0f, height * 0.85f, 0f), new Vector3(0.05f, 0.1f, 2f), material);
+            AddCube(root.transform, "Rail Low", new Vector3(0f, height * 0.35f, 0f), new Vector3(0.05f, 0.1f, 2f), material);
+            return SavePrefab(root, name);
+        }
+
+        private static GameObject CreateTreePrefab(Material trunk, Material leaves)
+        {
+            var root = new GameObject("Tree");
+            AddCube(root.transform, "Trunk", new Vector3(0f, 1.25f, 0f), new Vector3(0.35f, 2.5f, 0.35f), trunk);
+            AddCube(root.transform, "Crown", new Vector3(0f, 3.4f, 0f), new Vector3(2.6f, 2.4f, 2.6f), leaves);
+            return SavePrefab(root, "Tree");
+        }
+
+        private static GameObject CreateBoxPrefab(string name, Vector3 size, Material material)
+        {
+            var root = new GameObject(name);
+            AddCube(root.transform, "Body", new Vector3(0f, size.y * 0.5f, 0f), size, material);
+            return SavePrefab(root, name);
+        }
+
+        /// <summary>A car facing +Z (forward = towards the street when parked).</summary>
+        private static GameObject CreateCarPrefab(Material body, Material cabin)
+        {
+            var root = new GameObject("Car");
+            AddCube(root.transform, "Body", new Vector3(0f, 0.55f, 0f), new Vector3(1.8f, 0.7f, 4.2f), body);
+            AddCube(root.transform, "Cabin", new Vector3(0f, 1.2f, -0.3f), new Vector3(1.6f, 0.6f, 2.2f), cabin);
+            return SavePrefab(root, "Car");
         }
 
         /// <summary>Zebra stripes 4 m wide and 3 m long; forward (+Z) runs along the road.</summary>

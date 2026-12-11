@@ -1,6 +1,18 @@
 # Changelog
 
 ## [0.1.0] - Unreleased
+### Added (dressing)
+- Dressing stage (`LotDressingStage`), in the default pipeline. Per lot, from the district profile's `DressingKit`: a path from the front door to the pavement, an optional driveway with a parked prop, a street fence with gaps for them, and yard props by zone (front, back, any). Fences between lots are placed once per shared edge. Lots can be locked or re-rolled one at a time.
+- Scene builder adds lot surfaces (each block behind its pavement, at kerb height) and path and driveway meshes.
+- `BuildingRequest.SetFootprint`; building records keep the footprint so dressing can find the front door.
+- Greybox sample adds suburb and downtown dressing kits (grass, paths, driveways, fences, trees, bins, sheds, a car).
+
+### Changed (dressing)
+- Buildings stand at kerb height (level with the pavement and dressed lots). `PremadeEntry` and `StackedBuildingProvider` gain `heightOffset` (sink a plinth, lift a low building) and `doorOffset` (where paths lead); the street preview marks the door.
+- Frontage lots: a leftover too short for its own lot is now split with the last lot when absorbing it would exceed the max frontage, instead of making one lot up to max + min wide.
+- Fences fill each run end to end (slight overlaps) instead of leaving gaps at the ends.
+- State data version 5: dressing is stored per lot (`DressingRecord`). `MeshData` is shared by the road and dressing meshes. `TownGenerationState.KerbHeight` gives the kerb height with or without a road kit.
+
 ### Added (front picker)
 - Front Yaw fields on premade entries and stacked providers draw door-side buttons (+Z, +X, -Z, -X) and a street-view preview of the prefab (`FrontYawAttribute`, `FrontYawDrawer`).
 

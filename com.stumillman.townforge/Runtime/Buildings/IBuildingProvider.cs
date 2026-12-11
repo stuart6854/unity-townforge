@@ -6,10 +6,11 @@ namespace StuMillman.TownForge
     /// <summary>What a building provider is asked to fill: one lot, its tags and the district's settings.</summary>
     public sealed class BuildingRequest
     {
-        public BuildingRequest(Lot lot, BuildingSettings settings)
+        /// <param name="groundOffset">Raises the lot's ground for buildings (the kerb height).</param>
+        public BuildingRequest(Lot lot, BuildingSettings settings, float groundOffset = 0f)
         {
             Lot = lot;
-            Frame = new LotFrame(lot);
+            Frame = new LotFrame(lot, groundOffset);
             Settings = settings ?? new BuildingSettings();
         }
 
@@ -17,6 +18,38 @@ namespace StuMillman.TownForge
         public LotFrame Frame { get; }
         public IReadOnlyList<string> Tags => Lot.tags;
         public BuildingSettings Settings { get; }
+
+        /// <summary>True once the provider has reported where its building stands (see <see cref="SetFootprint"/>).</summary>
+        public bool HasFootprint { get; private set; }
+
+        /// <summary>Centre of the building's footprint (XZ).</summary>
+        public float2 FootprintCentre { get; private set; }
+
+        /// <summary>Footprint size: x = width along the street, y = depth.</summary>
+        public float2 FootprintSize { get; private set; }
+
+        /// <summary>Front door position (XZ).</summary>
+        public float2 Door { get; private set; }
+
+        /// <summary>
+        /// Reports the placed building's footprint, so later stages (dressing) can find its front
+        /// door and keep props clear of it. Providers should call this when they build.
+        /// <paramref name="doorOffset"/>: x = to the right of the footprint centre as seen from the
+        /// street, y = how far the door is set back from the footprint's front face.
+        /// </summary>
+        public void SetFootprint(float2 centre, float2 size, float2 doorOffset = default)
+        {
+            HasFootprint = true;
+            FootprintCentre = centre;
+            FootprintSize = size;
+            Door = centre - Frame.Right * doorOffset.x + Frame.Front * (size.y * 0.5f - doorOffset.y);
+        }
+
+        /// <summary>Forgets a reported footprint (when a provider's attempt is thrown away).</summary>
+        public void ClearFootprint()
+        {
+            HasFootprint = false;
+        }
 
         /// <summary>True when the lot has every tag in <paramref name="required"/>.</summary>
         public bool HasTags(List<string> required)

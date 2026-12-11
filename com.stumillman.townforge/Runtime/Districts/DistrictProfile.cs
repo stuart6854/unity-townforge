@@ -26,6 +26,9 @@ namespace StuMillman.TownForge
         [SerializeReference]
         public List<IBuildingProvider> providers = new();
 
+        [Tooltip("Lot surface, paths, driveways, fences and yard props. Empty: lots are left undressed.")]
+        public DressingKit dressing;
+
         private void OnValidate()
         {
             foreach (var provider in providers)

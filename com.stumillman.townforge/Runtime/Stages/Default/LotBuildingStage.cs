@@ -97,6 +97,7 @@ namespace StuMillman.TownForge
         private static void Build(TownGenerationState state, uint stageSeed, Lot lot, BuildingRecord record)
         {
             record.pieces.Clear();
+            record.hasFootprint = false;
             var profile = state.GetProfile(lot.districtIndex);
             if (profile == null || lot.outline.Count < 3)
             {
@@ -113,7 +114,7 @@ namespace StuMillman.TownForge
                 }
             }
 
-            var request = new BuildingRequest(lot, profile.buildings);
+            var request = new BuildingRequest(lot, profile.buildings, state.KerbHeight);
             var rng = SeedUtil.CreateRng(record.GetSeed(stageSeed));
             while (remaining.Count > 0)
             {
@@ -137,10 +138,15 @@ namespace StuMillman.TownForge
 
                 if (remaining[chosen].TryBuild(request, ref rng, record.pieces))
                 {
+                    record.hasFootprint = request.HasFootprint;
+                    record.footprintCentre = request.FootprintCentre;
+                    record.footprintSize = request.FootprintSize;
+                    record.door = request.Door;
                     return;
                 }
 
                 record.pieces.Clear();
+                request.ClearFootprint();
                 remaining.RemoveAt(chosen);
             }
         }

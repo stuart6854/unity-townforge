@@ -17,8 +17,9 @@ namespace StuMillman.TownForge
         /// 2: (pre-release) separate Blocks stage between Roads and Lots.
         /// 3: blocks are part of the Roads stage again; stage order matches version 1.
         /// 4: districts and profiles replace the piece set and the state's lot and building settings.
+        /// 5: dressing is stored per lot (DressingRecord) instead of as loose placements.
         /// </summary>
-        public const int CurrentDataVersion = 4;
+        public const int CurrentDataVersion = 5;
 
         public int dataVersion = CurrentDataVersion;
 
@@ -53,7 +54,10 @@ namespace StuMillman.TownForge
         /// <summary>Designer edits to lots. Replayed by lot ID after the lot stage regenerates.</summary>
         public List<LotOverride> lotOverrides = new();
         public List<BuildingRecord> buildings = new();
-        public List<PiecePlacement> dressing = new();
+        public List<DressingRecord> dressing = new();
+
+        /// <summary>Height of the pavement and the dressed lots above the road.</summary>
+        public float KerbHeight => roadKit != null ? roadKit.kerbHeight : RoadKit.DefaultKerbHeight;
 
         public StageRecord GetStage(StageId id)
         {
@@ -129,6 +133,12 @@ namespace StuMillman.TownForge
                         }
                     }
                 }
+            }
+
+            // Version 5: the old loose dressing placements were never generated.
+            if (dataVersion < 5)
+            {
+                dressing.Clear();
             }
 
             dataVersion = CurrentDataVersion;

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Unity.Mathematics;
 using UnityEditor;
 using UnityEngine;
 
@@ -66,10 +67,14 @@ namespace StuMillman.TownForge.Editor
             {
                 float y = line.yMax + EditorGUIUtility.standardVerticalSpacing;
                 var preview = new Rect(content.x, y, PreviewSize, PreviewSize);
-                var texture = FrontPreviewCache.instance.Get(prefab, property.floatValue);
-                if (texture != null)
+                var rendered = FrontPreviewCache.instance.Get(prefab, property.floatValue);
+                if (rendered.texture != null)
                 {
-                    GUI.DrawTexture(preview, texture, ScaleMode.ScaleToFit);
+                    GUI.DrawTexture(preview, rendered.texture, ScaleMode.ScaleToFit);
+                    if (TryGetDoor(property, out var door))
+                    {
+                        DrawDoorMarker(preview, rendered.viewProjection, door);
+                    }
                 }
                 else
                 {
@@ -77,7 +82,10 @@ namespace StuMillman.TownForge.Editor
                 }
 
                 var caption = new Rect(preview.xMax + 6f, y, content.xMax - preview.xMax - 6f, PreviewSize);
-                EditorGUI.LabelField(caption, "Seen from the street.\nThe door should face you.", EditorStyles.wordWrappedMiniLabel);
+                string text = ((FrontYawAttribute)attribute).DoorField != null
+                    ? "Seen from the street.\nThe door should face you; the red marker shows Door Offset."
+                    : "Seen from the street.\nThe door should face you.";
+                EditorGUI.LabelField(caption, text, EditorStyles.wordWrappedMiniLabel);
             }
 
             EditorGUI.indentLevel = indent;
@@ -86,12 +94,63 @@ namespace StuMillman.TownForge.Editor
 
         private GameObject GetPrefab(SerializedProperty property)
         {
-            var attribute = (FrontYawAttribute)this.attribute;
+            var sibling = FindSibling(property, ((FrontYawAttribute)attribute).PrefabField);
+            return sibling != null && sibling.propertyType == SerializedPropertyType.ObjectReference ? sibling.objectReferenceValue as GameObject : null;
+        }
+
+        /// <summary>The door in the preview's space: the prefab sits at the origin turned by the front yaw, so the street is +Z and the viewer's right is -X.</summary>
+        private bool TryGetDoor(SerializedProperty property, out Vector3 door)
+        {
+            door = default;
+            string doorField = ((FrontYawAttribute)attribute).DoorField;
+            if (doorField == null)
+            {
+                return false;
+            }
+
+            var offset = FindSibling(property, doorField);
+            var size = FindSibling(property, "footprint");
+            var centre = FindSibling(property, "footprintCentre");
+            if (offset == null || size == null || centre == null)
+            {
+                return false;
+            }
+
+            float2 o = ReadFloat2(offset);
+            float2 s = ReadFloat2(size);
+            float2 c = ReadFloat2(centre);
+            door = new Vector3(c.x - o.x, 0f, c.y + s.y * 0.5f - o.y);
+            return true;
+        }
+
+        private static void DrawDoorMarker(Rect preview, Matrix4x4 viewProjection, Vector3 door)
+        {
+            Vector2 ToGui(Vector3 world)
+            {
+                Vector4 clip = viewProjection * new Vector4(world.x, world.y, world.z, 1f);
+                Vector2 ndc = new Vector2(clip.x, clip.y) / Mathf.Max(1e-5f, clip.w);
+                return new Vector2(preview.x + (ndc.x * 0.5f + 0.5f) * preview.width, preview.y + (0.5f - ndc.y * 0.5f) * preview.height);
+            }
+
+            Vector2 foot = ToGui(door);
+            Vector2 head = ToGui(door + Vector3.up * 2.2f);
+            var colour = new Color(1f, 0.2f, 0.2f);
+            EditorGUI.DrawRect(new Rect(foot.x - 1f, Mathf.Min(foot.y, head.y), 2f, Mathf.Abs(foot.y - head.y)), colour);
+            EditorGUI.DrawRect(new Rect(foot.x - 3f, foot.y - 3f, 6f, 6f), colour);
+        }
+
+        private static float2 ReadFloat2(SerializedProperty property)
+        {
+            var x = property.FindPropertyRelative("x");
+            var y = property.FindPropertyRelative("y");
+            return x != null && y != null ? new float2(x.floatValue, y.floatValue) : float2.zero;
+        }
+
+        private static SerializedProperty FindSibling(SerializedProperty property, string name)
+        {
             string path = property.propertyPath;
             int dot = path.LastIndexOf('.');
-            string siblingPath = dot >= 0 ? path.Substring(0, dot + 1) + attribute.PrefabField : attribute.PrefabField;
-            var sibling = property.serializedObject.FindProperty(siblingPath);
-            return sibling != null && sibling.propertyType == SerializedPropertyType.ObjectReference ? sibling.objectReferenceValue as GameObject : null;
+            return property.serializedObject.FindProperty(dot >= 0 ? path.Substring(0, dot + 1) + name : name);
         }
     }
 
@@ -99,23 +158,24 @@ namespace StuMillman.TownForge.Editor
     internal class FrontPreviewCache : ScriptableSingleton<FrontPreviewCache>
     {
         private const int Size = 192;
-        private readonly Dictionary<(GameObject, int), Texture2D> _textures = new();
+        private readonly Dictionary<(GameObject, int), (Texture2D texture, Matrix4x4 viewProjection)> _textures = new();
 
-        public Texture2D Get(GameObject prefab, float yaw)
+        /// <summary>The thumbnail and the camera's view-projection matrix (to mark points on it).</summary>
+        public (Texture2D texture, Matrix4x4 viewProjection) Get(GameObject prefab, float yaw)
         {
             var key = (prefab, Mathf.RoundToInt(Mathf.Repeat(yaw, 360f) * 10f));
-            if (!_textures.TryGetValue(key, out var texture) || texture == null)
+            if (!_textures.TryGetValue(key, out var rendered) || rendered.texture == null)
             {
-                texture = Render(prefab, yaw);
-                _textures[key] = texture;
+                rendered = Render(prefab, yaw);
+                _textures[key] = rendered;
             }
 
-            return texture;
+            return rendered;
         }
 
         private void OnDisable()
         {
-            foreach (var texture in _textures.Values)
+            foreach (var (texture, _) in _textures.Values)
             {
                 if (texture != null)
                 {
@@ -126,7 +186,7 @@ namespace StuMillman.TownForge.Editor
             _textures.Clear();
         }
 
-        private static Texture2D Render(GameObject prefab, float yaw)
+        private static (Texture2D, Matrix4x4) Render(GameObject prefab, float yaw)
         {
             var utility = new PreviewRenderUtility();
             GameObject instance = null;
@@ -140,7 +200,7 @@ namespace StuMillman.TownForge.Editor
                 var renderers = instance.GetComponentsInChildren<Renderer>();
                 if (renderers.Length == 0)
                 {
-                    return null;
+                    return (null, Matrix4x4.identity);
                 }
 
                 var bounds = renderers[0].bounds;
@@ -167,7 +227,7 @@ namespace StuMillman.TownForge.Editor
                 utility.Render(true);
                 var texture = utility.EndStaticPreview();
                 texture.hideFlags = HideFlags.HideAndDontSave;
-                return texture;
+                return (texture, camera.projectionMatrix * camera.worldToCameraMatrix);
             }
             finally
             {

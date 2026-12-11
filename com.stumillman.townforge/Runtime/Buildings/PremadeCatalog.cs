@@ -11,8 +11,14 @@ namespace StuMillman.TownForge
     {
         public GameObject prefab;
 
-        [FrontYaw(nameof(prefab))]
+        [FrontYaw(nameof(prefab), nameof(doorOffset))]
         public float frontYaw;
+
+        [Tooltip("Front door, seen from the street: x = metres right of the footprint centre, y = how far it's set back from the front face. Paths lead here; the preview marks it.")]
+        public float2 doorOffset;
+
+        [Tooltip("Moves the building up (+) or down (-) from the lot's ground, for example to sink a tall plinth.")]
+        public float heightOffset;
 
         [Tooltip("The lot must have all of these tags (district tags, or 'corner').")]
         public List<string> requiredTags = new();
@@ -180,7 +186,8 @@ namespace StuMillman.TownForge
                 }
             }
 
-            output.Add(frame.Place(chosen.entry.prefab, chosen.centre, chosen.entry.frontYaw, chosen.entry.footprintCentre));
+            output.Add(frame.Place(chosen.entry.prefab, chosen.centre, chosen.entry.frontYaw, chosen.entry.footprintCentre, chosen.entry.heightOffset));
+            request.SetFootprint(chosen.centre, chosen.entry.footprint, chosen.entry.doorOffset);
             return true;
         }
     }

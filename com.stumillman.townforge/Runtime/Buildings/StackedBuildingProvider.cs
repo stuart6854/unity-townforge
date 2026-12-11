@@ -28,8 +28,14 @@ namespace StuMillman.TownForge
         [Min(1)] public int minFloors = 2;
         [Min(1)] public int maxFloors = 6;
 
-        [FrontYaw(nameof(basePrefab)), Tooltip("Applies to every piece.")]
+        [FrontYaw(nameof(basePrefab), nameof(doorOffset)), Tooltip("Applies to every piece.")]
         public float frontYaw;
+
+        [Tooltip("Front door, seen from the street: x = metres right of the footprint centre, y = how far it's set back from the front face.")]
+        public float2 doorOffset;
+
+        [Tooltip("Moves every piece up (+) or down (-) from the lot's ground.")]
+        public float heightOffset;
 
         [Tooltip("Measure the footprint (from the base) and the floor pitch when the prefabs or turn change.")]
         public bool autoMeasure = true;
@@ -96,7 +102,8 @@ namespace StuMillman.TownForge
                 return false;
             }
 
-            output.Add(frame.Place(basePrefab, centre, frontYaw, footprintCentre));
+            output.Add(frame.Place(basePrefab, centre, frontYaw, footprintCentre, heightOffset));
+            request.SetFootprint(centre, footprint, doorOffset);
 
             int floors = floorPrefabs.Count > 0 ? rng.NextInt(math.max(1, minFloors), math.max(minFloors, maxFloors) + 1) : 0;
             for (int i = 0; i < floors; i++)
@@ -104,7 +111,7 @@ namespace StuMillman.TownForge
                 var floor = floorPrefabs[rng.NextInt(0, floorPrefabs.Count)];
                 if (floor != null)
                 {
-                    output.Add(frame.Place(floor, centre, frontYaw, footprintCentre, i * floorPitch));
+                    output.Add(frame.Place(floor, centre, frontYaw, footprintCentre, heightOffset + i * floorPitch));
                 }
             }
 
@@ -113,7 +120,7 @@ namespace StuMillman.TownForge
                 var top = topPrefabs[rng.NextInt(0, topPrefabs.Count)];
                 if (top != null)
                 {
-                    output.Add(frame.Place(top, centre, frontYaw, footprintCentre, floors * floorPitch));
+                    output.Add(frame.Place(top, centre, frontYaw, footprintCentre, heightOffset + floors * floorPitch));
                 }
             }
 

@@ -8,11 +8,15 @@ namespace StuMillman.TownForge
     /// </summary>
     public sealed class FrontYawAttribute : PropertyAttribute
     {
-        public FrontYawAttribute(string prefabField)
+        public FrontYawAttribute(string prefabField, string doorField = null)
         {
             PrefabField = prefabField;
+            DoorField = doorField;
         }
 
         public string PrefabField { get; }
+
+        /// <summary>Optional sibling float2 (door offset) marked in the preview. Needs sibling footprint and footprintCentre fields.</summary>
+        public string DoorField { get; }
     }
 }

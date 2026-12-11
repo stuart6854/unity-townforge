@@ -17,7 +17,9 @@ namespace StuMillman.TownForge
         private readonly float _frontLine;
         private readonly float _sideCentre;
 
-        public LotFrame(Lot lot)
+        /// <param name="lot">The lot.</param>
+        /// <param name="groundOffset">Added to the lot's height, for example the kerb height so buildings stand level with the pavement.</param>
+        public LotFrame(Lot lot, float groundOffset = 0f)
         {
             var outline = new List<float2>(lot.outline.Count);
             float height = 0f;
@@ -41,7 +43,7 @@ namespace StuMillman.TownForge
                 sideMax = math.max(sideMax, side);
             }
 
-            Height = outline.Count > 0 ? height / outline.Count : 0f;
+            Height = (outline.Count > 0 ? height / outline.Count : 0f) + groundOffset;
             Width = math.max(0f, sideMax - sideMin);
             _area = new TownArea(outline);
             _frontLine = frontLine;
@@ -54,7 +56,7 @@ namespace StuMillman.TownForge
         /// <summary>Unit direction along the street, to the right when facing the street (XZ).</summary>
         public float2 Right { get; }
 
-        /// <summary>Average ground height of the lot corners.</summary>
+        /// <summary>Average ground height of the lot corners, plus the ground offset.</summary>
         public float Height { get; }
 
         /// <summary>Widest extent of the lot along the street.</summary>

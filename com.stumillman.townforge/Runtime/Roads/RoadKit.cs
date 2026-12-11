@@ -71,12 +71,15 @@ namespace StuMillman.TownForge
     [CreateAssetMenu(menuName = "TownForge/Road Kit", fileName = "RoadKit")]
     public class RoadKit : ScriptableObject
     {
+        /// <summary>Kerb height used when a state has no road kit.</summary>
+        public const float DefaultKerbHeight = 0.15f;
+
         [Header("Surfaces")]
         public Material roadMaterial;
         public Material pavementMaterial;
         [Tooltip("Used for the pavement's side faces (the kerb). Empty uses the pavement material.")]
         public Material kerbMaterial;
-        [Min(0f)] public float kerbHeight = 0.15f;
+        [Min(0f)] public float kerbHeight = DefaultKerbHeight;
         [Tooltip("Texture repeats per metre on the generated meshes (world-space UVs).")]
         [Min(0.001f)] public float uvPerMetre = 0.25f;
         public bool addColliders = true;

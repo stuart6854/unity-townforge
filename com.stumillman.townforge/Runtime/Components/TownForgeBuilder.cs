@@ -76,6 +76,7 @@ namespace StuMillman.TownForge
             root.SetParent(transform, false);
             BuildRoads(root);
             BuildBuildings(root);
+            BuildDressing(root);
         }
 
         private void BuildRoads(Transform root)
@@ -89,7 +90,7 @@ namespace StuMillman.TownForge
 
             var kit = _state.roadKit;
             float uvPerMetre = kit != null ? kit.uvPerMetre : 0.25f;
-            float kerbHeight = kit != null ? kit.kerbHeight : 0.15f;
+            float kerbHeight = _state.KerbHeight;
             bool colliders = kit == null || kit.addColliders;
             var roadMaterial = kit != null && kit.roadMaterial != null ? kit.roadMaterial : _roadMaterial;
             var pavementMaterial = kit != null && kit.pavementMaterial != null ? kit.pavementMaterial : _roadMaterial;
@@ -150,6 +151,142 @@ namespace StuMillman.TownForge
                     instance.transform.localPosition = placement.position;
                     instance.transform.localRotation = placement.rotation;
                 }
+            }
+        }
+
+        private void BuildDressing(Transform root)
+        {
+            if (_state.dressing.Count == 0)
+            {
+                return;
+            }
+
+            var parent = new GameObject("Dressing").transform;
+            parent.SetParent(root, false);
+            bool colliders = _state.roadKit == null || _state.roadKit.addColliders;
+
+            // Lot surfaces: each block behind its pavement, with its district's material.
+            var lotDistrict = new Dictionary<int, int>();
+            foreach (var lot in _state.lots)
+            {
+                lotDistrict.TryAdd(lot.blockId, lot.districtIndex);
+            }
+
+            var surfaces = new List<(Material material, float uv, Block block)>();
+            var surfaceMaterials = new List<Material>();
+            foreach (var block in _state.blocks)
+            {
+                if (block.outline.Count < 3)
+                {
+                    continue;
+                }
+
+                int district = lotDistrict.TryGetValue(block.id, out int index) ? index : DistrictUtil.Find(_state.districts, block.Centroid);
+                var kit = _state.GetProfile(district)?.dressing;
+                if (kit != null && kit.lotMaterial != null)
+                {
+                    surfaces.Add((kit.lotMaterial, kit.uvPerMetre, block));
+                    if (!surfaceMaterials.Contains(kit.lotMaterial)) surfaceMaterials.Add(kit.lotMaterial);
+                }
+            }
+
+            if (surfaces.Count > 0)
+            {
+                var data = new MeshData(surfaceMaterials.Count);
+                foreach (var (material, uv, block) in surfaces)
+                {
+                    data.AddTop(BlockGeometry.Buildable(block), block.outline[0].y + _state.KerbHeight, uv, surfaceMaterials.IndexOf(material));
+                }
+
+                AddMeshObject(parent, "Lot Surfaces", data.ToMesh("TownForge Lot Surfaces"), colliders, surfaceMaterials.ToArray());
+            }
+
+            // Paths and driveways, just above the lot surface.
+            var lots = new Dictionary<int, Lot>();
+            foreach (var lot in _state.lots)
+            {
+                lots[lot.id] = lot;
+            }
+
+            var strips = new List<(Material material, float uv, PolygonShape shape, float y)>();
+            var stripMaterials = new List<Material>();
+            foreach (var record in _state.dressing)
+            {
+                if (record.strips.Count == 0 || !lots.TryGetValue(record.lotId, out var lot))
+                {
+                    continue;
+                }
+
+                var kit = _state.GetProfile(lot.districtIndex)?.dressing;
+                if (kit == null)
+                {
+                    continue;
+                }
+
+                float y = (lot.outline.Count > 0 ? lot.outline[0].y : 0f) + _state.KerbHeight + 0.02f;
+                foreach (var strip in record.strips)
+                {
+                    var material = strip.kind == DressingStripKind.Driveway ? kit.DrivewayMaterial : kit.pathMaterial;
+                    if (material == null)
+                    {
+                        continue;
+                    }
+
+                    strips.Add((material, kit.uvPerMetre, StripShape(strip), y));
+                    if (!stripMaterials.Contains(material)) stripMaterials.Add(material);
+                }
+            }
+
+            if (strips.Count > 0)
+            {
+                var data = new MeshData(stripMaterials.Count);
+                foreach (var (material, uv, shape, y) in strips)
+                {
+                    data.AddTop(shape, y, uv, stripMaterials.IndexOf(material));
+                }
+
+                AddMeshObject(parent, "Paths", data.ToMesh("TownForge Paths"), false, stripMaterials.ToArray());
+            }
+
+            var props = new GameObject("Props").transform;
+            props.SetParent(parent, false);
+            foreach (var record in _state.dressing)
+            {
+                AddPieces(record.pieces, props, record.lotId);
+                AddPieces(record.boundaryPieces, props, record.lotId);
+            }
+        }
+
+        private static PolygonShape StripShape(DressingStrip strip)
+        {
+            float2 along = math.normalizesafe(strip.end - strip.start, new float2(0f, 1f));
+            float2 half = new float2(along.y, -along.x) * (strip.width * 0.5f);
+            var shape = new PolygonShape();
+            shape.outer.Add(strip.start - half);
+            shape.outer.Add(strip.end - half);
+            shape.outer.Add(strip.end + half);
+            shape.outer.Add(strip.start + half);
+            if (Polygon2D.SignedArea(shape.outer) < 0f)
+            {
+                shape.outer.Reverse();
+            }
+
+            return shape;
+        }
+
+        private static void AddPieces(List<PiecePlacement> pieces, Transform parent, int lotId)
+        {
+            foreach (var placement in pieces)
+            {
+                if (placement.prefab == null)
+                {
+                    continue;
+                }
+
+                var instance = InstantiatePiece(placement.prefab, parent);
+                instance.name = $"Lot {lotId} - {placement.prefab.name}";
+                instance.transform.localPosition = placement.position;
+                instance.transform.localRotation = placement.rotation;
             }
         }
 

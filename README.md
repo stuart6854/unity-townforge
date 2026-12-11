@@ -17,7 +17,7 @@ Generation runs in designer-controlled stages. Each stage has its own seed and i
 2. **Roads** – street graph and road pieces, plus the blocks between roads (polygons clipped to the town area, may have holes). Re-rollable. Each block can be set to Normal, Park or Empty before accepting.
 3. **Lots** – Normal blocks are split into polygon lots along their roads, using the lot settings of the block's district. Lots can be edited or deleted.
 4. **Buildings** – one building per lot from the district's building providers (premade prefabs, stacked high-rises). Re-roll all, or individual lots.
-5. **Dressing** – props and details.
+5. **Dressing** – lot surfaces, paths and driveways, fences, and yard props from the district's dressing kit. Re-roll all, or individual lots.
 
 All stage output, seeds and designer overrides are stored in a `TownGenerationState` asset, so a layout can always be regenerated.
 
@@ -46,14 +46,26 @@ A town mixes styles through **districts**: polygons painted on the state, each p
   - `PremadeBuildingProvider` – whole prefabs from a **Premade Catalog**. Each entry has a front turn (so its door side faces the street), required tags and a weight; the footprint is measured from the prefab's meshes.
   - `StackedBuildingProvider` – a base, a random number of floors and an optional top that share one pivot (for example Synty's high-rise kit).
 
-To make a catalog, select prefabs in the Project window and use Assets > Create > TownForge > Premade Catalog From Selected Prefabs. Check each entry's **Front Yaw**: packs don't agree on which way a building faces. Click the side the door is on (+Z, +X, -Z, -X); the preview below shows the building from the street, so the door should face you.
+To make a catalog, select prefabs in the Project window and use Assets > Create > TownForge > Premade Catalog From Selected Prefabs. Check each entry's **Front Yaw**: packs don't agree on which way a building faces. Click the side the door is on (+Z, +X, -Z, -X); the preview below shows the building from the street, so the door should face you. Then set **Door Offset** (metres right of the footprint centre as seen from the street, and how far the door is set back from the front face) until the red marker sits on the door: paths lead there. Buildings stand at kerb height, level with the pavement; use **Height Offset** to sink a tall plinth or lift a building that sits low.
+
+## Dressing
+
+Each district profile can point to a **Dressing Kit**. Everything it adds sits at the road kit's kerb height, level with the pavement:
+
+- **Lot surface** – one material over each block behind its pavement (grass in a suburb, paving downtown).
+- **Paths** from each building's front door straight to the pavement, left out when the building stands at the pavement.
+- **Driveways** (by chance) beside the building on the side with more room, with an optional parked prop (forward = towards the street).
+- **Boundaries** – a street fence along lot edges that meet the pavement (with gaps for paths and driveways), and a lot fence between lots and at the back (one per shared edge). Pieces are tiled by their measured length (forward = along the edge).
+- **Yard props** picked by weight, each limited to the front yard, back yard or anywhere, kept clear of the building, the strips and each other.
+
+Paths need to know where a building stands and where its door is: built-in providers report both with `BuildingRequest.SetFootprint`; custom providers should do the same. Fence pieces fill each run end to end, overlapping slightly where a run isn't a whole number of pieces.
 
 ## Quick start
 
-1. Tools > TownForge > Create Greybox Sample (creates `Assets/TownForge Greybox`: buildings, a catalog, Suburb and Downtown profiles, a road kit, and a state with one Downtown district).
+1. Tools > TownForge > Create Greybox Sample (creates `Assets/TownForge Greybox`: buildings, a catalog, Suburb and Downtown profiles, a road kit, dressing kits, and a state with one Downtown district).
 2. Add a **Town Forge Builder** component to a GameObject. Assign `Greybox Town` as its state and `Materials/Road` as its road material.
 3. In its Inspector, run each stage in order: Generate (or Re-roll), then Accept.
-4. Click a block marker (circle) in the Scene view to change its kind, or a lot marker (square) to see its district and tags, delete it, or lock/re-roll its building.
+4. Click a block marker (circle) in the Scene view to change its kind, or a lot marker (square) to see its district and tags, delete it, or lock/re-roll its building or dressing.
 5. Turn on **Edit Areas In Scene** to move the points of the bounds, ignore areas and districts. **Add District** adds a new one.
 
 ## Third-party
